@@ -284,6 +284,10 @@ function endForumVisit(): void {
 function visitPost(post: PostTown, then: { back(): void; copied(): void }): string | null {
   const read = decodeTown(post.code);
   if (!read.ok) return t('This town needs a newer Little City.');
+  // A town still growing must not go on growing into the town being opened: the player's own is put
+  // down whole first (it is what they come back to); one they set growing in a town they were visiting stops.
+  if (forumVisit) ui?.growth.stop();
+  else ui?.growth.skip(true);
   const mine = forumVisit?.mine ?? (leaving(), { start: { world: game.world, terrain: game.terrain }, current: keeper.current, autosave: autosave.enabled, visiting, camera: view.getCamera() });
   endForumVisit();
   visiting = true;
@@ -316,6 +320,8 @@ function visitPost(post: PostTown, then: { back(): void; copied(): void }): stri
 function backFromVisit(): void {
   const v = forumVisit;
   if (!v) return;
+  // A town set growing in the town visited stops there: it must not carry on in the player's own.
+  ui?.growth.stop();
   endForumVisit();
   open(v.mine.start);
   view.setCamera(v.mine.camera);
@@ -335,6 +341,7 @@ function copyPost(post: PostTown): string | null {
   } else {
     const read = decodeTown(post.code);
     if (!read.ok) return t('This town needs a newer Little City.');
+    ui?.growth.skip(true);
     leaving();
     endForumVisit();
     open(townOf(read.world));
@@ -369,6 +376,7 @@ function render(): void {
 ui = createInterface({
   view,
   game,
+  visiting: () => visiting,
   language: {
     current: currentLang,
     // The town is saved, the choice remembered, and the page opened again in the new language (the

@@ -1452,6 +1452,8 @@
 
 /* ── first-visit welcome note: a closable card beside the menu button ──── */
 
+/* Looking at somebody else's town: the first visit's note (and its "Empty island instead") waits. */
+.lc-visiting .lc-welcome { display: none; }
 .lc-welcome {
   position: absolute;
   top: calc(10px + env(safe-area-inset-top));

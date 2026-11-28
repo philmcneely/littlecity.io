@@ -65,6 +65,11 @@ export interface InterfaceHost {
   view: TownView;
   game: Game;
   /**
+   * The town on screen is somebody else's, being looked at (a share link, a Global Village visit): the
+   * tutorial hand and the first visit's note keep out of it. Absent: never.
+   */
+  visiting?(): boolean;
+  /**
    * The time-of-day control (the signals driver). Added by Seasons: `phase`, `glide` and `scrub` (the
    * slider eases the clock instead of jumping it); without them the slider holds parts at once.
    */
@@ -1540,7 +1545,7 @@ export function createInterface(host: InterfaceHost): Interface {
   // a scenario or ?mischief (which grows its own).
   const firstVisit = ((): boolean => {
     const q = new URLSearchParams(location.search);
-    return !q.has('scenario') && !q.has('mischief') && !location.hash.startsWith('#t=');
+    return !q.has('scenario') && !q.has('mischief') && !q.has('post') && !location.hash.startsWith('#t=');
   })();
   const welcome = firstVisit
     ? maybeWelcome(root, {
@@ -1634,6 +1639,7 @@ export function createInterface(host: InterfaceHost): Interface {
     enabled: !scenarioPage && (!automatedPage || tutorialParam === 'on') && tutorialParam !== 'off',
     forced: tutorialParam === 'on',
     free: () =>
+      !(host.visiting?.() ?? false) &&
       !growth.active &&
       !welcome.waiting &&
       !fly.active &&
@@ -1736,6 +1742,7 @@ export function createInterface(host: InterfaceHost): Interface {
       tutorial.frame(Math.min(0.25, (now - lastFrame) / 1000));
       lastFrame = now;
       dots.frame();
+      root.classList.toggle('lc-visiting', host.visiting?.() ?? false);
       forum?.frame();
       unlockNotes.frame();
     },

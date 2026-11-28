@@ -326,6 +326,40 @@ describe('Global Village', () => {
     expect(await page.evaluate('window.__lc.world().seed')).toBe(13);
   });
 
+  test('visiting while a town is growing: the growth does not carry into the town visited, nor back; no tutorial hand and no first-visit note there', async () => {
+    const poster = await player('', TOWN_B);
+    const id = await postTown(poster.page, 'mira', 'look, do not grow');
+    const theirs = await worldKey(poster.page);
+
+    // A first visit: a town starts growing by itself on the new player's island. The tutorial hand is on.
+    const { page, errors } = await player('&seed=7&tutorial=on', null, { welcome: true });
+    await page.waitForFunction('window.__lc.ui.growth.active', null, { timeout: 30_000 });
+    await openPost(page, id);
+    await page.click('[data-forum="visit"]');
+    await page.waitForSelector('[data-ui="banner"]:has-text("This is mira\'s town.")');
+    // The town on screen is the post's, block for block, and stays so.
+    expect(await page.evaluate('window.__lc.ui.growth.active')).toBe(false);
+    expect(await worldKey(page)).toBe(theirs);
+    await page.waitForTimeout(6000);
+    expect(await worldKey(page)).toBe(theirs);
+    expect(await page.evaluate('window.__lc.ui.debug().tutorial.showing')).toBe(false);
+    expect(await page.locator('[data-ui="welcome"]').isVisible()).toBe(false);
+
+    // The player sets a town growing in the town they are visiting, then goes back: their own town is
+    // the one that had been growing, whole, and nothing grows on in it.
+    await page.evaluate(`(() => { const w = window.__lc.world(); const edits = []; for (let x = 2; x < 40 && edits.length < 400; x++) for (let z = 2; z < 40 && edits.length < 400; z++) edits.push({ type: 'placeFloor', cell: x | (z << 6) | (1 << 12), floor: 'path' }); window.__lc.ui.growth.start(edits); })()`);
+    expect(await page.evaluate('window.__lc.ui.growth.active')).toBe(true);
+    await page.click('[data-ui="banner"] button:has-text("Back to my town")');
+    await page.waitForSelector(`[data-forum="post"][data-post="${id}"]`);
+    expect(await page.evaluate('window.__lc.ui.growth.active')).toBe(false);
+    const mine = await worldKey(page);
+    expect(mine).not.toBe(theirs);
+    expect(await blockCount(page)).toBeGreaterThan(20);
+    await page.waitForTimeout(3000);
+    expect(await worldKey(page)).toBe(mine);
+    expect(pageErrors(errors)).toEqual([]);
+  });
+
   test('deleting one\'s own comment and one\'s own post', async () => {
     const { page } = await player();
     const id = await postTown(page, 'mira', 'soon gone');
