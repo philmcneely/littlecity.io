@@ -22,7 +22,8 @@ const reload = (s: DotsState): DotsState => startDots(saveDots(s));
 describe('red dots', () => {
   test('a new player: nothing before the first piece, then every dot', () => {
     const start = startDots(null);
-    expect(shown(start)).toEqual([]);
+    // (Global Village's dot alone is there from the first moment.)
+    expect(shown(start)).toEqual(['forum']);
     expect(menuDotted(start, true)).toBe(false);
     const { state } = run(start, [{ type: 'ready' }]);
     expect(shown(state)).toEqual(['almanac', 'fly', 'mischief', 'grow', 'forum']);
@@ -31,7 +32,7 @@ describe('red dots', () => {
 
   test('the tutorial place step over (remembered) counts as the first piece', () => {
     expect(shown(startDots(null, { placed: true }))).toEqual(['almanac', 'fly', 'mischief', 'grow', 'forum']);
-    expect(shown(startDots(null, { placed: false }))).toEqual([]);
+    expect(shown(startDots(null, { placed: false }))).toEqual(['forum']);
   });
 
   test('each dot clears the first time its thing is used, for good', () => {
@@ -72,6 +73,11 @@ describe('red dots', () => {
     expect(shown(state)).toEqual(['almanac']);
   });
 
+  test('Global Village is dotted from the first moment, before any piece is placed; nothing else is', () => {
+    expect(DOT_IDS.filter((id) => dotted(startDots(null), id))).toEqual(['forum']);
+    expect(dotted(run(startDots(null), [use('forum')]).state, 'forum')).toBe(false);
+  });
+
   test('Global Village carries a dot until the forum is first opened, and never brings back the menu\'s', () => {
     const ready = run(startDots(null), [{ type: 'ready' }]).state;
     expect(dotted(ready, 'forum')).toBe(true);
@@ -98,7 +104,7 @@ describe('red dots', () => {
 
   test('what is remembered is read defensively', () => {
     expect(shown(startDots('not json', { placed: true }))).toEqual(['almanac', 'fly', 'mischief', 'grow', 'forum']);
-    expect(shown(startDots('null'))).toEqual([]);
+    expect(shown(startDots('null'))).toEqual(['forum']);
     const odd = startDots(JSON.stringify({ ready: true, used: ['fly', 'rocket', 7], unlocked: 'yes' }));
     expect(shown(odd)).toEqual(['almanac', 'mischief', 'grow', 'forum']);
     expect(odd.unlocked).toBe(false);

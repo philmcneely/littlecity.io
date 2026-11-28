@@ -44,7 +44,7 @@ import { clampLength, createScrollSteps, growthOf, maxLengthOf, planRun, type Ru
 import { createMarkers } from './markers';
 import { COFFEE_URL, createMenu } from './menu';
 import { createTownsSheet, type TownsHost } from './towns';
-import { createForumButton, FORUM_URL, forumGuideSection, type ForumAppHost, type ForumButton } from './forum-button';
+import { createForumButton, FORUM_URL, forumGuideSection, readIdentity, type ForumAppHost, type ForumButton } from './forum-button';
 import { faceZone, pickCell, type Pick } from './pick';
 import { allPieceIds, DRAWER_IDS, drawerItems, isLandTool, isMischiefTool, isToolId, paintsRuns, trayItem, type DrawerId, type ItemId } from './pieces';
 import { createMischiefTools, HINTS_KEY as MISCHIEF_HINTS_KEY } from './mischief';
@@ -740,6 +740,41 @@ export function createInterface(host: InterfaceHost): Interface {
           changed: (open) => void root.classList.toggle('lc-forum-open', open),
         })
       : null;
+  // After about ten pieces put down by hand, once in this browser: "Nice town! Share it with Global
+  // Village?" (Derek, 2026-11-27). Not for a player who has already posted, and never over somebody
+  // else's town, a town growing, or the forum itself: then it waits for the next piece.
+  const NUDGE_KEY = 'lc:forum-nudge';
+  const NUDGE_AFTER = 10;
+  let handPieces = 0;
+  let nudged = ((): boolean => {
+    try {
+      return store?.getItem(NUDGE_KEY) === '1' || readIdentity(store)?.posted === true;
+    } catch {
+      return false;
+    }
+  })();
+  const forumNudge = (): void => {
+    if (!forum || nudged || ++handPieces < NUDGE_AFTER) return;
+    if ((host.visiting?.() ?? false) || growth.active || fly.active || forum.isOpen || (towns?.isOpen ?? false)) return;
+    nudged = true;
+    try {
+      store?.setItem(NUDGE_KEY, '1');
+    } catch {
+      // No storage: it may ask once more next visit.
+    }
+    track('forum_nudge', { action: 'shown' });
+    feedback.banner(t('Nice town! Share it with Global Village?'), [
+      {
+        label: t('Post my town'),
+        primary: true,
+        run() {
+          track('forum_nudge', { action: 'post' });
+          forum.publish();
+        },
+      },
+      { label: t('Maybe later'), run: () => track('forum_nudge', { action: 'later' }) },
+    ]);
+  };
   if (forum) {
     root.classList.add('lc-has-forum');
     root.append(forum.el);
@@ -1261,6 +1296,7 @@ export function createInterface(host: InterfaceHost): Interface {
       if (!isToolId(item) && !isLandTool(item)) {
         tutorial.placed(pieceTop(seen.pick.target));
         dots.placed();
+        forumNudge();
       }
       if (item === 'erase') tutorial.undone();
     },
@@ -1322,6 +1358,7 @@ export function createInterface(host: InterfaceHost): Interface {
       if (placed && !isToolId(tray.state.item)) {
         tutorial.placed(pieceTop(seen.pick.target));
         dots.placed();
+        forumNudge();
       }
       const cell = 'cell' in first ? first.cell : NO_CELL;
       run = {

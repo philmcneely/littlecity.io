@@ -60,6 +60,8 @@
 /* Toasts and the visit banner move to just below the button. */
 .lc-has-forum .lc-toasts {
   top: calc(62px + env(safe-area-inset-top));
+  /* Room for "Nice town! Share it with Global Village?" and its two buttons on one row. */
+  max-width: min(calc(100vw - 130px), 580px);
 }
 
 @media (pointer: coarse), (max-width: 640px) {

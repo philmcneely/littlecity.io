@@ -107,7 +107,8 @@ export function createDots(host: DotsHost): Dots {
     }
   };
   // (A build with no forum has no Global Village button to carry its dot.)
-  const showing = (id: DotId): boolean => host.enabled && !host.hidden() && dotted(state, id) && (id !== 'forum' || !!host.buttons.forum);
+  // Global Village's dot does not wait for a growing town or the tutorial hand: it is there from the first moment.
+  const showing = (id: DotId): boolean => host.enabled && (id === 'forum' ? !!host.buttons.forum : !host.hidden()) && dotted(state, id);
 
   return {
     placed: () => apply({ type: 'ready' }),
@@ -132,7 +133,7 @@ export function createDots(host: DotsHost): Dots {
       show(buttons.almanac, !hidden && !inMenu && dotted(state, 'almanac'));
       show(buttons.fly, !hidden && dotted(state, 'fly'));
       show(buttons.mischief, !hidden && dotted(state, 'mischief'));
-      show(buttons.forum ?? null, !hidden && dotted(state, 'forum'));
+      show(buttons.forum ?? null, host.enabled && dotted(state, 'forum'));
       show(buttons.menu, !hidden && menuDotted(state, inMenu));
     },
     debug: () => ({

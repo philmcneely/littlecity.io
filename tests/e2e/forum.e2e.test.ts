@@ -360,6 +360,35 @@ describe('Global Village', () => {
     expect(pageErrors(errors)).toEqual([]);
   });
 
+  test('after ten pieces put down by hand: "Nice town! Share it with Global Village?", once; Post my town opens the dialog', async () => {
+    const { page, errors } = await player('&seed=13&gen=1', null);
+    const box = page.viewportSize()!;
+    /** Clicks about the middle of the window until `n` more pieces are down. */
+    const place = async (n: number): Promise<void> => {
+      const start = (await page.evaluate('window.__lc.world().nextSeq')) as number;
+      for (let i = 0; i < 60 && ((await page.evaluate('window.__lc.world().nextSeq')) as number) - start < n; i++) {
+        await page.mouse.click(box.width / 2 + ((i % 6) - 3) * 34, box.height / 2 + (Math.floor(i / 6) - 2) * 26);
+        await page.waitForTimeout(60);
+      }
+      expect(((await page.evaluate('window.__lc.world().nextSeq')) as number) - start).toBeGreaterThanOrEqual(n);
+    };
+    await place(9);
+    expect(await page.locator('[data-ui="banner"]:has-text("Nice town!")').count()).toBe(0);
+    await place(1);
+    await page.waitForSelector('[data-ui="banner"]:has-text("Nice town! Share it with Global Village?")');
+    await page.click('[data-ui="banner"] button:has-text("Post my town")');
+    await page.waitForSelector('[data-forum="pub-caption"]');
+    await page.click('[data-forum="pub-cancel"]');
+    await page.keyboard.press('Escape');
+    // Once in a browser: not again after more pieces, nor on the next visit.
+    await place(3);
+    expect(await page.locator('[data-ui="banner"]:has-text("Nice town!")').count()).toBe(0);
+    await again(page);
+    await place(11);
+    expect(await page.locator('[data-ui="banner"]:has-text("Nice town!")').count()).toBe(0);
+    expect(pageErrors(errors)).toEqual([]);
+  });
+
   test('deleting one\'s own comment and one\'s own post', async () => {
     const { page } = await player();
     const id = await postTown(page, 'mira', 'soon gone');

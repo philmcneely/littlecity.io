@@ -77,6 +77,8 @@ export function saveDots(s: DotsState): string {
 
 /** This thing carries a dot now (the page may still hide it for a moment: a town growing, the hand on show). */
 export function dotted(s: DotsState, id: DotId): boolean {
+  // Global Village's dot is there from the first moment (Derek, 2026-11-27), not only once a piece is placed.
+  if (id === 'forum') return !s.used.has(id);
   if (!s.ready) return false;
   return !s.used.has(id) || (id === 'almanac' && s.unlocked);
 }

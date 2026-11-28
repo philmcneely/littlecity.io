@@ -37,6 +37,7 @@
 //   post_published    {caption, built_on}: a town posted; caption: it said something; built_on: a copy of a post
 //   post_liked, comment_posted, post_shared (the post's link copied or shown to copy)
 //   forum_unreachable {where: top | new | mine | more | retry | post | link}: no answer from the server (once per opening)
+//   forum_nudge       {action: shown | post | later}: "Nice town! Share it with Global Village?" after ten pieces by hand (once a browser)
 // Every event carries build, lang (the language the game is shown in, src/i18n), touch, and (for telling slow devices apart) gpu, cores and memory.
 // PostHog adds its own: $pageview, $pageleave, $web_vitals, clicks on the interface (autocapture), and session
 // replays (desktops only, and not slow ones, with the town in them).
