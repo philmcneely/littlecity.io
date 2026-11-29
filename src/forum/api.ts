@@ -123,7 +123,7 @@ export function clip(s: string, max: number): string {
 }
 
 /** The limits the server keeps (design, "What it checks on every post"). */
-export const LIMITS = { caption: 140, name: 20, comment: 280, code: 200_000 } as const;
+export const LIMITS = { caption: 140, name: 20, comment: 280, code: 200_000, thumbBytes: 40 * 1024 } as const;
 
 export interface ForumApiOptions {
   base: string;
@@ -143,7 +143,8 @@ export interface ForumApi {
   post(id: string): Promise<FullPost>;
   /** The comments before `before` (a post's `earlier` cursor), oldest first, and the cursor for the ones before those. */
   earlierComments(id: string, before: string): Promise<{ thread: Comment[]; earlier: string | null }>;
-  publish(p: { code: string; caption: string; picture: string; parent?: string | null }): Promise<string>;
+  /** Posts a town: its picture (640 × 400) and, for the feed's cards, a small one (320 × 200; left out if missing or too big). */
+  publish(p: { code: string; caption: string; picture: string; thumb?: string | null; parent?: string | null }): Promise<string>;
   remove(id: string): Promise<void>;
   like(id: string, on: boolean): Promise<void>;
   copied(id: string): Promise<void>;
@@ -154,6 +155,8 @@ export interface ForumApi {
   seen(what: 'forum' | 'mine'): Promise<void>;
   /** The picture of a post. */
   picture(id: string): string;
+  /** The small picture of a post, for a card in the grid (the server sends the full one if there is none). */
+  thumb(id: string): string;
   /** The link to a post that travels outside the game. */
   link(id: string): string;
 }
@@ -336,7 +339,10 @@ export function createForumApi(opts: ForumApiOptions): ForumApi {
     },
     async publish(p) {
       const picture = p.picture.replace(/^data:image\/jpeg;base64,/, '');
-      const data = await authed<{ id?: unknown }>('POST', '/v1/posts', { code: p.code, caption: p.caption, picture, ...(p.parent ? { parent: p.parent } : {}) });
+      const small = p.thumb?.replace(/^data:image\/jpeg;base64,/, '') ?? '';
+      // The small picture is optional: one the server would refuse is left out and the full one stands in.
+      const thumb = small && (small.length * 3) / 4 <= LIMITS.thumbBytes ? small : null;
+      const data = await authed<{ id?: unknown }>('POST', '/v1/posts', { code: p.code, caption: p.caption, picture, ...(thumb ? { thumb } : {}), ...(p.parent ? { parent: p.parent } : {}) });
       const who = current();
       if (who && !who.posted) keep({ ...who, posted: true });
       return str(data?.id);
@@ -360,6 +366,7 @@ export function createForumApi(opts: ForumApiOptions): ForumApi {
       if (who) await call('POST', '/v1/me/seen', { what }, who.secret);
     },
     picture: (id) => `${base}/pics/${enc(id)}.jpg`,
+    thumb: (id) => `${base}/pics/${enc(id)}.t.jpg`,
     link: (id) => `${base}/p/${enc(id)}`,
   };
 }

@@ -50,7 +50,7 @@ export function createPublishDialog(host: PublishHost): PublishDialog {
   let picture = host.app.picture();
   const img = el('img', { attrs: { alt: t('A picture of the town'), draggable: 'false' } });
   const showPicture = (): void => {
-    if (picture) img.setAttribute('src', picture);
+    if (picture) img.setAttribute('src', picture.full);
     else img.removeAttribute('src');
   };
   showPicture();
@@ -98,7 +98,7 @@ export function createPublishDialog(host: PublishHost): PublishDialog {
     try {
       await host.api.setName(name.value);
       const said = caption.value.trim();
-      const id = await host.api.publish({ code: town.code, caption: said, picture: picture!, parent: town.from });
+      const id = await host.api.publish({ code: town.code, caption: said, picture: picture!.full, thumb: picture!.thumb, parent: town.from });
       track('post_published', { caption: said.length > 0, built_on: town.from !== null });
       host.say(t('Posted'));
       host.posted(id);

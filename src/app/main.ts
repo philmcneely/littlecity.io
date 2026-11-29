@@ -42,7 +42,7 @@ import { createPace } from './pace';
 import type { ShapePlan } from '@/resolve/plan';
 import { buildScenario, scenarioResolveOptions, type CameraSpec, type Scenario } from '@/scenario';
 import { generateTerrain, initialWorld, NEW_ISLAND_GEN, terrainOf, type TerrainGen } from '@/terrain/terrain';
-import { download, townFromHash, townPicture } from '@/ui/files';
+import { download, townFromHash, townPicture, townPictures } from '@/ui/files';
 import { dressDue, onlyStartingTrees } from '@/ui/growth';
 import { isPhone } from '@/ui/dom';
 import { createInterface, type Interface } from '@/ui/interface';
@@ -448,7 +448,14 @@ ui = createInterface({
       }
       return { code, worth: code !== '' && isTown(game.world), from: forumVisit ? null : keeper.from, visiting };
     },
-    picture: () => townPicture(canvas, render, 640),
+    picture() {
+      // The post's picture and, from the same frame, the small one the feed's cards show (about 15 KB).
+      const pics = townPictures(canvas, render, [
+        { width: 640, quality: 0.78 },
+        { width: 320, quality: 0.7 },
+      ]);
+      return pics ? { full: pics[0]!, thumb: pics[1] ?? null } : null;
+    },
     visit: visitPost,
     copy: copyPost,
   },

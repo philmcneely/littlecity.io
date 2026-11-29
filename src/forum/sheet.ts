@@ -128,7 +128,8 @@ export function createForum(opts: ForumOptions): ForumController {
   const shown = new Map<string, (p: Post) => void>();
   const card = (post: Post, inMine: boolean): HTMLElement => {
     const pic = el('button', { class: 'lc-forum-pic', attrs: { type: 'button', 'aria-label': post.caption ? t('Open {name}', { name: post.caption }) : t("Open {name}'s town", { name: post.name }), 'data-forum': 'open' } }, [
-      el('img', { attrs: { src: api.picture(post.id), alt: '', loading: 'lazy', decoding: 'async', draggable: 'false' } }),
+      // The small picture (320 × 200, about 15 KB): a page of 24 is about 400 KB instead of 1.5 MB. Its size is given so the grid does not jump.
+      el('img', { attrs: { src: api.thumb(post.id), alt: '', loading: 'lazy', decoding: 'async', draggable: 'false', width: '320', height: '200' } }),
     ]);
     pic.addEventListener('click', () => openPost(post.id));
     const caption = el('p', { class: 'lc-forum-caption', text: post.caption, attrs: { 'data-forum': 'caption' } });

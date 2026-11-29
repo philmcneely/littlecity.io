@@ -39,6 +39,7 @@ function fakeApi(over: Partial<ForumApi> = {}): ForumApi & { pages: Record<strin
     news: async () => ({ likes: 0, comments: 0 }),
     seen: vi.fn(async () => undefined),
     picture: (id: string) => `http://forum.test/pics/${id}.jpg`,
+    thumb: (id: string) => `http://forum.test/pics/${id}.t.jpg`,
     link: (id: string) => `http://forum.test/p/${id}`,
     ...over,
   } as ForumApi & { pages: Record<string, () => Promise<Page>> };
@@ -46,7 +47,7 @@ function fakeApi(over: Partial<ForumApi> = {}): ForumApi & { pages: Record<strin
 
 const app = (over: Partial<ForumAppHost> = {}): ForumAppHost => ({
   town: () => ({ code: 'CODE', worth: true, from: null, visiting: false }),
-  picture: () => 'data:image/jpeg;base64,AAAA',
+  picture: () => ({ full: 'data:image/jpeg;base64,AAAA', thumb: 'data:image/jpeg;base64,BBBB' }),
   visit: () => null,
   copy: () => null,
   ...over,
@@ -218,7 +219,7 @@ describe('player text is only ever text', () => {
     // Shown as typed, several times over (card, post, comment)...
     expect(page.split(EVIL).length - 1).toBeGreaterThanOrEqual(5);
     // ...never parsed: no element came from it, and no innerHTML ever held it.
-    expect(f.root.querySelectorAll('img').every((img) => /\/pics\/e\.jpg$/.test(img.getAttribute('src') ?? ''))).toBe(true);
+    expect(f.root.querySelectorAll('img').every((img) => /\/pics\/e(\.t)?\.jpg$/.test(img.getAttribute('src') ?? ''))).toBe(true);
     expect(f.root.querySelectorAll('[onerror]')).toHaveLength(0);
     expect(htmlWrites.some((h) => h.includes('onerror'))).toBe(false);
   });

@@ -2,6 +2,7 @@
 //
 //   <data>/forum.db          players, posts (with the town code), likes, comments, copies
 //   <data>/pics/<id>.jpg     each post's picture, written once, never changed
+//   <data>/pics/<id>.t.jpg   its small picture for the feed's cards (posts from older games have none)
 //
 // Moving the server is copying the folder. Every query is parameterised. A post's likes, comments
 // and copies are kept as counts on the post, changed in the same transaction as the row they count,
@@ -214,18 +215,24 @@ export class Store {
 
   // ── posts ──
 
-  /** Writes the picture, then the post. */
-  addPost(p: { player: string; caption: string; code: string; parent: string | null; picture: Uint8Array }, now: number): string {
+  /** Writes the pictures, then the post. */
+  addPost(p: { player: string; caption: string; code: string; parent: string | null; picture: Uint8Array; thumb?: Uint8Array | null }, now: number): string {
     let id: string;
     do id = newId(10);
     while (this.one('SELECT 1 AS x FROM posts WHERE id = ?', id));
-    const file = this.picPath(id);
-    writeFileSync(`${file}.part`, p.picture);
-    renameSync(`${file}.part`, file);
+    const files: [string, Uint8Array][] = [[this.picPath(id), p.picture]];
+    if (p.thumb) files.push([this.thumbPath(id), p.thumb]);
     try {
+      for (const [file, bytes] of files) {
+        writeFileSync(`${file}.part`, bytes);
+        renameSync(`${file}.part`, file);
+      }
       this.run('INSERT INTO posts (id, player, caption, code, parent, created) VALUES (?, ?, ?, ?, ?, ?)', id, p.player, p.caption, p.code, p.parent, now);
     } catch (e) {
-      rmSync(file, { force: true });
+      for (const [file] of files) {
+        rmSync(`${file}.part`, { force: true });
+        rmSync(file, { force: true });
+      }
       throw e;
     }
     return id;
@@ -233,6 +240,11 @@ export class Store {
 
   picPath(id: string): string {
     return join(this.pics, `${id}.jpg`);
+  }
+
+  /** The small picture's file (it may not be there: the full picture stands in). */
+  thumbPath(id: string): string {
+    return join(this.pics, `${id}.t.jpg`);
   }
 
   post(id: string): PostRow | undefined {
@@ -243,10 +255,13 @@ export class Store {
     return this.one<{ code: string }>('SELECT code FROM posts WHERE id = ?', id)?.code;
   }
 
-  /** Deletes a post with its likes, comments and copies, and its picture. Posts built on it keep pointing at it (it reads as gone). */
+  /** Deletes a post with its likes, comments and copies, and its pictures. Posts built on it keep pointing at it (it reads as gone). */
   deletePost(id: string): boolean {
     const gone = this.run('DELETE FROM posts WHERE id = ?', id) > 0;
-    if (gone) rmSync(this.picPath(id), { force: true });
+    if (gone) {
+      rmSync(this.picPath(id), { force: true });
+      rmSync(this.thumbPath(id), { force: true });
+    }
     return gone;
   }
 

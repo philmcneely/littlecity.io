@@ -96,9 +96,15 @@ describe('who the player is', () => {
     expect(readIdentity(s)?.name).toBe('小林');
     await api.setName('小林');
     expect(srv.calls.filter((c) => c.method === 'PUT')).toHaveLength(1);
-    const id = await api.publish({ code: 'CODE', caption: 'hi', picture: 'data:image/jpeg;base64,AAAA', parent: 'p0' });
+    const id = await api.publish({ code: 'CODE', caption: 'hi', picture: 'data:image/jpeg;base64,AAAA', thumb: 'data:image/jpeg;base64,BBBB', parent: 'p0' });
     expect(id).toBe('new1');
-    expect(srv.calls.find((c) => c.url.endsWith('/v1/posts') && c.method === 'POST')!.body).toEqual({ code: 'CODE', caption: 'hi', picture: 'AAAA', parent: 'p0' });
+    const sent = () => srv.calls.filter((c) => c.url.endsWith('/v1/posts') && c.method === 'POST').at(-1)!.body;
+    expect(sent()).toEqual({ code: 'CODE', caption: 'hi', picture: 'AAAA', thumb: 'BBBB', parent: 'p0' });
+    // No small picture, or one too big for the server: posted without it (the server shows the full one).
+    await api.publish({ code: 'CODE', caption: 'hi', picture: 'AAAA', thumb: null });
+    expect(sent()).toEqual({ code: 'CODE', caption: 'hi', picture: 'AAAA' });
+    await api.publish({ code: 'CODE', caption: 'hi', picture: 'AAAA', thumb: 'A'.repeat(60_000) });
+    expect(sent()).toEqual({ code: 'CODE', caption: 'hi', picture: 'AAAA' });
     expect(readIdentity(s)?.posted).toBe(true);
   });
 });
@@ -213,6 +219,7 @@ describe('reading what the server sends', () => {
     expect(p.earlier).toBe('cur');
     expect(await api.earlierComments('a', 'cur')).toEqual({ thread: [{ id: 'c0', name: 'z', text: 'before cur', created: 500, mine: false }], earlier: null });
     expect(api.picture('a')).toBe(`${BASE}/pics/a.jpg`);
+    expect(api.thumb('a')).toBe(`${BASE}/pics/a.t.jpg`);
     expect(api.link('a')).toBe(`${BASE}/p/a`);
   });
 });

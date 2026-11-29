@@ -1,7 +1,7 @@
 // Global Village's server, every call, in-process on a random port with a temporary data folder
 // (design "Tests", Server). Owner: Forum.
 
-import { mkdtempSync, readFileSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -69,6 +69,7 @@ function town(seed: number, n = 1): string {
   return encodeTown({ ...emptyWorld(seed), floors });
 }
 const PICTURE = readFileSync(new URL('./seed/grow.jpg', import.meta.url)).toString('base64');
+const THUMB = readFileSync(new URL('./seed/grow.t.jpg', import.meta.url)).toString('base64');
 const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64');
 
 async function player(name: string | null = 'mira'): Promise<{ id: string; secret: string }> {
@@ -217,6 +218,50 @@ describe('posting', () => {
     expect((await post(me.secret, { picture: b64(fakeJpeg(640, 400, 200 * 1024)) })).status).toBe(201);
     expect((await post(me.secret, { picture: b64(fakeJpeg(320, 200)) })).status).toBe(201);
     expect((await post(me.secret, { picture: `data:image/jpeg;base64,${PICTURE}` })).status).toBe(201);
+  });
+
+  test('small pictures: a JPEG of at most 320 × 200 and 40 KB, optional, served beside the full one', async () => {
+    const me = await player();
+    const id = await posted(me.secret, { thumb: `data:image/jpeg;base64,${THUMB}` });
+    expect(existsSync(join(dir, 'pics', `${id}.t.jpg`))).toBe(true);
+    const small = await fetch(`${srv.url}/pics/${id}.t.jpg`);
+    expect(small.status).toBe(200);
+    expect(small.headers.get('content-type')).toBe('image/jpeg');
+    expect(small.headers.get('cache-control')).toContain('max-age=31536000');
+    expect(small.headers.get('access-control-allow-origin')).toBe('*');
+    expect(Buffer.from(await small.arrayBuffer()).toString('base64')).toBe(THUMB);
+    const full = await fetch(`${srv.url}/pics/${id}.jpg`);
+    expect(Buffer.from(await full.arrayBuffer()).toString('base64')).toBe(PICTURE);
+
+    const refused = async (thumb: unknown) => expect((await post(me.secret, { thumb })).json).toEqual({ error: typeof thumb === 'string' ? ERRORS.badPicture : ERRORS.badRequest });
+    await refused(b64(fakeJpeg(321, 200)));
+    await refused(b64(fakeJpeg(320, 201)));
+    await refused(PICTURE); // the full picture is too big to be the small one
+    await refused(b64(fakeJpeg(320, 200, LIMITS.thumbBytes)));
+    await refused(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"/>').toString('base64'));
+    await refused('!!!!');
+    await refused('');
+    await refused(42);
+    expect((await post(me.secret, { thumb: b64(fakeJpeg(320, 200, 30 * 1024)) })).status).toBe(201);
+    expect((await post(me.secret, { thumb: null })).status).toBe(201);
+    // Nothing refused left a file behind: two posts with a small picture, so two small files.
+    expect(readdirSync(join(dir, 'pics')).filter((f) => f.endsWith('.t.jpg'))).toHaveLength(2);
+    expect(readdirSync(join(dir, 'pics')).filter((f) => f.includes('.part'))).toHaveLength(0);
+    // The largest post there can be (both pictures as data URLs) still fits in a request body.
+    const b64Of = (bytes: number) => `data:image/jpeg;base64,${'A'.repeat(Math.ceil(bytes / 3) * 4)}`;
+    const largest = { code: 'A'.repeat(LIMITS.code), caption: '🏰'.repeat(LIMITS.caption), picture: b64Of(LIMITS.pictureBytes), thumb: b64Of(LIMITS.thumbBytes), parent: 'abcdefghij' };
+    expect(Buffer.byteLength(JSON.stringify(largest))).toBeLessThan(LIMITS.postBody);
+  });
+
+  test('a post without a small picture (an older game, the seed of old) serves the full one in its place', async () => {
+    const me = await player();
+    const id = await posted(me.secret);
+    expect(existsSync(join(dir, 'pics', `${id}.t.jpg`))).toBe(false);
+    const small = await fetch(`${srv.url}/pics/${id}.t.jpg`);
+    expect(small.status).toBe(200);
+    expect(small.headers.get('cache-control')).toContain('max-age=31536000');
+    expect(Buffer.from(await small.arrayBuffer()).toString('base64')).toBe(PICTURE);
+    for (const path of [`/pics/zzzzzzzzzz.t.jpg`, `/pics/${id}.x.jpg`, `/pics/${id}.t.t.jpg`, `/pics/${id}.t.png`]) expect((await fetch(srv.url + path)).status).toBe(404);
   });
 
   test('captions: up to 140 characters as a reader counts them, Chinese and emoji too', async () => {
@@ -455,7 +500,8 @@ describe('deleting and blocking', () => {
   test('a poster deletes their own post: its comments, likes and picture go too', async () => {
     const mira = await player('mira');
     const sam = await player('sam');
-    const id = await posted(mira.secret);
+    const id = await posted(mira.secret, { thumb: THUMB });
+    expect(existsSync(join(dir, 'pics', `${id}.t.jpg`))).toBe(true);
     await call('PUT', `/v1/posts/${id}/like`, { secret: sam.secret });
     const c = await call('POST', `/v1/posts/${id}/comments`, { secret: sam.secret, body: { text: 'hi' } });
     expect((await call('DELETE', `/v1/posts/${id}`, { secret: sam.secret })).json).toEqual({ error: ERRORS.notYours });
@@ -465,6 +511,8 @@ describe('deleting and blocking', () => {
     expect((await call('DELETE', `/v1/posts/${id}`, { secret: mira.secret })).status).toBe(404);
     expect((await fetch(`${srv.url}/pics/${id}.jpg`)).status).toBe(404);
     expect(existsSync(join(dir, 'pics', `${id}.jpg`))).toBe(false);
+    expect((await fetch(`${srv.url}/pics/${id}.t.jpg`)).status).toBe(404);
+    expect(existsSync(join(dir, 'pics', `${id}.t.jpg`))).toBe(false);
     expect((await call('DELETE', `/v1/comments/${c.json.id}`, { secret: sam.secret })).status).toBe(404);
     expect((await feed('mine', mira.secret)).json.posts).toHaveLength(0);
     const db = new DatabaseSync(join(dir, 'forum.db'), { readOnly: true });
@@ -475,7 +523,7 @@ describe('deleting and blocking', () => {
   test('a blocked player reads but can\'t post, comment or like, and their posts, comments and likes are hidden from everyone else', async () => {
     const troll = await player('troll');
     const mira = await player('mira');
-    const theirs = await posted(troll.secret);
+    const theirs = await posted(troll.secret, { thumb: THUMB });
     const hers = await posted(mira.secret);
     await call('PUT', `/v1/posts/${hers}/like`, { secret: troll.secret });
     await call('POST', `/v1/posts/${hers}/comments`, { secret: troll.secret, body: { text: 'spam' } });
@@ -489,6 +537,8 @@ describe('deleting and blocking', () => {
     expect((await call('GET', `/v1/posts/${hers}`)).json.commentList.map((c: { text: string }) => c.text)).toEqual(['mine']);
     expect((await call('GET', `/v1/posts/${theirs}`, { secret: mira.secret })).json).toEqual({ error: ERRORS.postGone });
     expect((await fetch(`${srv.url}/pics/${theirs}.jpg`)).status).toBe(404);
+    expect((await fetch(`${srv.url}/pics/${theirs}.t.jpg`)).status).toBe(404);
+    expect((await fetch(`${srv.url}/pics/${hers}.t.jpg`)).status).toBe(200);
     expect((await fetch(`${srv.url}/p/${theirs}`)).status).toBe(404);
 
     // They still read, and see their own.

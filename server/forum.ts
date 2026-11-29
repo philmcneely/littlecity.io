@@ -218,16 +218,19 @@ export function createForum(opts: ForumOptions): Forum {
     if (path === '/v1/posts' && method === 'POST') {
       const me = unblocked(req);
       if (!me.name) refuse(400, 'nameNeeded');
-      const body = await readJson(req, LIMITS.postBody, ['code', 'caption', 'picture', 'parent'], 'townTooBig');
-      const { code, caption, picture, parent } = body;
+      const body = await readJson(req, LIMITS.postBody, ['code', 'caption', 'picture', 'thumb', 'parent'], 'townTooBig');
+      const { code, caption, picture, thumb, parent } = body;
       if (typeof code !== 'string' || typeof picture !== 'string' || (caption !== undefined && typeof caption !== 'string')) refuse(400, 'badRequest');
+      if (thumb !== undefined && thumb !== null && typeof thumb !== 'string') refuse(400, 'badRequest');
       if (parent !== undefined && parent !== null && (typeof parent !== 'string' || !POST_ID.test(parent))) refuse(400, 'badRequest');
       const problem = townProblem((code as string).trim());
       if (problem) refuse(problem === 'townTooBig' ? 413 : 422, problem);
       const text = cleanText((caption as string | undefined) ?? '');
       if (codePoints(text) > LIMITS.caption) refuse(400, 'captionTooLong');
-      const jpeg = readPicture(picture as string);
-      const id = store.addPost({ player: me.id, caption: text, code: (code as string).trim(), parent: (parent as string | null | undefined) ?? null, picture: jpeg }, t);
+      const jpeg = readPicture(picture as string, LIMITS.pictureBytes, LIMITS.pictureWidth, LIMITS.pictureHeight);
+      // The small picture is optional: a game from before it posts without one, and the full one stands in.
+      const small = typeof thumb === 'string' ? readPicture(thumb, LIMITS.thumbBytes, LIMITS.thumbWidth, LIMITS.thumbHeight) : null;
+      const id = store.addPost({ player: me.id, caption: text, code: (code as string).trim(), parent: (parent as string | null | undefined) ?? null, picture: jpeg, thumb: small }, t);
       wroteNow(me, t);
       return sendJson(res, 201, postOut(store.post(id)!, me, new Set()));
     }
@@ -311,25 +314,34 @@ export function createForum(opts: ForumOptions): Forum {
     refuse(404, 'notFound');
   }
 
-  function readPicture(s: string): Uint8Array {
+  /**
+   * A posted picture (base64 or a data URL): a whole JPEG of at most these bytes and size. A bad small
+   * picture is refused with the same line as a bad picture: the game makes it, a player never picks it.
+   */
+  function readPicture(s: string, maxBytes: number, maxWidth: number, maxHeight: number): Uint8Array {
     const b64 = s.startsWith('data:image/jpeg;base64,') ? s.slice(23) : s;
-    if (b64.length > Math.ceil((LIMITS.pictureBytes * 4) / 3) + 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64) || b64.length % 4 !== 0) refuse(400, 'badPicture');
+    if (b64.length > Math.ceil((maxBytes * 4) / 3) + 4 || !/^[A-Za-z0-9+/]*={0,2}$/.test(b64) || b64.length % 4 !== 0) refuse(400, 'badPicture');
     const bytes = Buffer.from(b64, 'base64');
-    if (bytes.length > LIMITS.pictureBytes) refuse(400, 'badPicture');
+    if (bytes.length > maxBytes) refuse(400, 'badPicture');
     const size = jpegSize(bytes);
-    if (!size || size.width > LIMITS.pictureWidth || size.height > LIMITS.pictureHeight) refuse(400, 'badPicture');
+    if (!size || size.width > maxWidth || size.height > maxHeight) refuse(400, 'badPicture');
     return bytes;
   }
 
-  async function picture(res: ServerResponse, id: string): Promise<void> {
+  /** A post's picture, or its small one (the full one when it has none). */
+  async function picture(res: ServerResponse, id: string, small: boolean): Promise<void> {
     const post = POST_ID.test(id) ? store.post(id) : undefined;
     if (!post || post.blocked) return notFoundText(res);
-    let bytes: Buffer;
-    try {
-      bytes = await readFile(store.picPath(id));
-    } catch {
-      return notFoundText(res);
+    let bytes: Buffer | null = null;
+    for (const file of small ? [store.thumbPath(id), store.picPath(id)] : [store.picPath(id)]) {
+      try {
+        bytes = await readFile(file);
+        break;
+      } catch {
+        // not there: the next, or not found
+      }
     }
+    if (!bytes) return notFoundText(res);
     res.writeHead(200, {
       ...CORS,
       'Content-Type': 'image/jpeg',
@@ -366,7 +378,7 @@ export function createForum(opts: ForumOptions): Forum {
 
     if (path.startsWith('/v1/')) return api(req, res, method === 'HEAD' ? 'GET' : method, path, url.searchParams);
 
-    if ((m = /^\/pics\/([^/]+)\.jpg$/.exec(path)) && read) return picture(res, m[1]!);
+    if ((m = /^\/pics\/([^/.]+)(\.t)?\.jpg$/.exec(path)) && read) return picture(res, m[1]!, m[2] !== undefined);
 
     if ((m = /^\/p\/([^/]+)$/.exec(path)) && read) {
       const id = m[1]!;

@@ -7,6 +7,10 @@ export const LIMITS = {
   pictureBytes: 300 * 1024,
   pictureWidth: 640,
   pictureHeight: 400,
+  /** The small picture the feed's cards show (optional on a post), bytes, and its largest size. */
+  thumbBytes: 40 * 1024,
+  thumbWidth: 320,
+  thumbHeight: 200,
   caption: 140,
   nameMin: 1,
   nameMax: 20,
@@ -21,7 +25,11 @@ export const LIMITS = {
   likesPerHour: 300,
   /** Per network address, a day: only stops a script (mainland carriers put many players behind one address). */
   identitiesPerDay: 300,
-  /** Request bodies, bytes: a post (the code, the picture in base64, the caption), anything else. */
+  /**
+   * Request bodies, bytes: a post (the code, both pictures in base64, the caption), anything else.
+   * The largest post is 200,000 + 409,604 (300 KB in base64) + 54,616 (40 KB) + the caption and
+   * the JSON around them: about 666 KB.
+   */
   postBody: 700 * 1024,
   smallBody: 8 * 1024,
   /** How stale a feed page may be for someone who hasn't just written, ms. */

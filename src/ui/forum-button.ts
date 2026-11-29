@@ -70,8 +70,11 @@ export interface PostTown {
 export interface ForumAppHost {
   /** The town on screen, for posting: its town code, whether anything is built in it, the post it was copied from, and whether it is someone's town being visited. */
   town(): { code: string; worth: boolean; from: string | null; visiting: boolean };
-  /** A picture of what the player sees now: 640 × 400, a JPEG data URL; null if the canvas cannot give one. */
-  picture(): string | null;
+  /**
+   * A picture of what the player sees now: 640 × 400, a JPEG data URL, and a small one of the same frame
+   * (320 × 200, for the feed's cards; null if it could not be made); null if the canvas cannot give one.
+   */
+  picture(): { full: string; thumb: string | null } | null;
   /**
    * Opens a post's town to look at (visiting mode, the banner with Make a copy and Back to my town); a reason
    * if it cannot be opened. `then.back` reopens the forum on the post after Back to my town; `then.copied`

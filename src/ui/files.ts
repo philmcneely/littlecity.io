@@ -98,23 +98,36 @@ export function makePostcard(canvas: HTMLCanvasElement, renderNow: () => void): 
  * Null if the browser will not draw one.
  */
 export function townPicture(canvas: HTMLCanvasElement, renderNow: () => void, width = 320): string | null {
+  return townPictures(canvas, renderNow, [{ width, quality: 0.78 }])?.[0] ?? null;
+}
+
+/**
+ * The same, at several sizes from one frame (so they match): a JPEG data URL per size asked for,
+ * in that order. Null if the browser will not draw them.
+ */
+export function townPictures(canvas: HTMLCanvasElement, renderNow: () => void, sizes: readonly { width: number; quality: number }[]): string[] | null {
   try {
     renderNow();
     const w = canvas.width, h = canvas.height;
     if (!w || !h) return null;
     const aspect = 8 / 5;
     const sw = Math.min(w, h * aspect), sh = sw / aspect;
-    const pic = document.createElement('canvas');
-    pic.width = width;
-    pic.height = Math.round(width / aspect);
-    const g = pic.getContext('2d');
-    if (!g) return null;
-    g.fillStyle = PALETTE.paper;
-    g.fillRect(0, 0, pic.width, pic.height);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, pic.width, pic.height);
-    const url = pic.toDataURL('image/jpeg', 0.78);
-    return url.startsWith('data:image/') ? url : null;
+    const out: string[] = [];
+    for (const { width, quality } of sizes) {
+      const pic = document.createElement('canvas');
+      pic.width = width;
+      pic.height = Math.round(width / aspect);
+      const g = pic.getContext('2d');
+      if (!g) return null;
+      g.fillStyle = PALETTE.paper;
+      g.fillRect(0, 0, pic.width, pic.height);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(canvas, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, pic.width, pic.height);
+      const url = pic.toDataURL('image/jpeg', quality);
+      if (!url.startsWith('data:image/')) return null;
+      out.push(url);
+    }
+    return out;
   } catch {
     return null;
   }

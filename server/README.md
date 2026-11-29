@@ -8,7 +8,7 @@ own town decoder inside. Owner: Forum.
 | What | Where |
 |---|---|
 | The program | `/opt/forum/forum.mjs` (and `forum.mjs.previous`, the version before) |
-| The data, all of it | `/var/lib/forum/data/`: `forum.db` (SQLite) and `pics/<post id>.jpg`. Moving the server is copying this folder. |
+| The data, all of it | `/var/lib/forum/data/`: `forum.db` (SQLite), `pics/<post id>.jpg` and the feed's small `pics/<post id>.t.jpg`. Moving the server is copying this folder. |
 | The admin password | `/etc/forum.env` (`ADMIN_PASSWORD=...`, root only) |
 | HTTPS | Caddy, `/etc/caddy/Caddyfile` (from `server/ops/Caddyfile`) |
 | The service | `forum` (`server/ops/forum.service`), backups `forum-backup.timer` |

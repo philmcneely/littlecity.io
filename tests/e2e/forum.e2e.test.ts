@@ -127,6 +127,25 @@ describe('Global Village', () => {
     expect(await grid(page).locator('[data-post]').evaluateAll((cards) => cards.map((c) => c.getAttribute('data-post')))).toEqual([id]);
     const stored = await api('GET', `/v1/posts/${id}`);
     expect(stored.json).toMatchObject({ caption, name: 'mira', parent: null });
+
+    // The card shows the small picture (made from the same frame as the full one), and it loads.
+    const cardImg = grid(page).locator(`[data-post="${id}"] .lc-forum-pic img`);
+    expect(await cardImg.getAttribute('src')).toMatch(new RegExp(`/pics/${id}\\.t\\.jpg$`));
+    await cardImg.evaluate((img: HTMLImageElement) => (img.complete ? undefined : new Promise((done) => img.addEventListener('load', done, { once: true }))));
+    expect(await cardImg.evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([320, 200]);
+    const full = fs.statSync(path.join(dataDir, 'pics', `${id}.jpg`)).size;
+    const small = fs.statSync(path.join(dataDir, 'pics', `${id}.t.jpg`)).size;
+    console.log(`forum pictures: full ${full} bytes, small ${small} bytes`);
+    expect(small).toBeLessThan(full);
+    expect(small).toBeLessThanOrEqual(40 * 1024);
+    // The opened post keeps the full picture.
+    await tab(page, 'new');
+    await page.click(`[data-forum="grid"] [data-post="${id}"] .lc-forum-pic`);
+    const postImg = page.locator(`[data-forum="post"][data-post="${id}"] .lc-forum-post-pic img`);
+    await postImg.waitFor();
+    const postSrc = (await postImg.getAttribute('src'))!;
+    expect(postSrc).toMatch(new RegExp(`/pics/${id}\\.jpg$`));
+    expect(postSrc).not.toMatch(/\.t\.jpg$/);
     expect(pageErrors(errors)).toEqual([]);
   });
 

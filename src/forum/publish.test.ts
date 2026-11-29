@@ -50,7 +50,7 @@ describe('the limits', () => {
 });
 
 function host(town: { from?: string | null; worth?: boolean }) {
-  const sent: { code: string; caption: string; picture: string; parent?: string | null }[] = [];
+  const sent: { code: string; caption: string; picture: string; thumb?: string | null; parent?: string | null }[] = [];
   const posted: string[] = [];
   const api = {
     me: () => ({ id: 'p', secret: 's', name: 'mira' }),
@@ -61,7 +61,7 @@ function host(town: { from?: string | null; worth?: boolean }) {
     api,
     app: {
       town: () => ({ code: 'TOWN', worth: town.worth ?? true, from: town.from ?? null, visiting: false }),
-      picture: () => 'data:image/jpeg;base64,AAAA',
+      picture: () => ({ full: 'data:image/jpeg;base64,AAAA', thumb: 'data:image/jpeg;base64,BBBB' }),
       visit: () => null,
       copy: () => null,
     },
@@ -74,13 +74,24 @@ function host(town: { from?: string | null; worth?: boolean }) {
 }
 
 describe('posting', () => {
+  test('both pictures of the same frame are sent: the full one and the small one for the feed', async () => {
+    const { h, sent } = host({});
+    let frames = 0;
+    h.app.picture = () => (frames++, { full: `data:image/jpeg;base64,FULL${frames}`, thumb: `data:image/jpeg;base64,SMALL${frames}` });
+    const root = createPublishDialog(h).el as unknown as FakeElement;
+    root.querySelector('[data-forum="pub-post"]')!.click();
+    await settle();
+    expect(frames).toBe(1);
+    expect(sent[0]).toMatchObject({ picture: 'data:image/jpeg;base64,FULL1', thumb: 'data:image/jpeg;base64,SMALL1' });
+  });
+
   test('a town copied from a post is posted with that post as its parent', async () => {
     const { h, sent, posted } = host({ from: 'orig7' });
     const root = createPublishDialog(h).el as unknown as FakeElement;
     root.querySelector('[data-forum="pub-caption"]')!.value = '  my harbour  ';
     root.querySelector('[data-forum="pub-post"]')!.click();
     await settle();
-    expect(sent).toEqual([{ code: 'TOWN', caption: 'my harbour', picture: 'data:image/jpeg;base64,AAAA', parent: 'orig7' }]);
+    expect(sent).toEqual([{ code: 'TOWN', caption: 'my harbour', picture: 'data:image/jpeg;base64,AAAA', thumb: 'data:image/jpeg;base64,BBBB', parent: 'orig7' }]);
     expect(posted).toEqual(['new1']);
   });
 

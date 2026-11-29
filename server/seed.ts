@@ -6,7 +6,8 @@
 // built on others; likes and comments between the sample players. For previews and tests only.
 //
 // The pictures are placeholders for now (server/seed/*.jpg, 640 × 400 crops of the README's
-// pictures), not renders of each town.
+// pictures, with 320 × 200 small ones beside them, *.t.jpg, made once with macOS's sips), not
+// renders of each town.
 
 import { readFileSync } from 'node:fs';
 import { generateTerrain, type TerrainGen } from '@/terrain/terrain';
@@ -44,7 +45,8 @@ function dice(seed: number): () => number {
 }
 
 export async function seed(url: string, say: (line: string) => void, count = 30): Promise<void> {
-  const pictures = ['grow', 'fly'].map((n) => readFileSync(new URL(`./seed/${n}.jpg`, import.meta.url)).toString('base64'));
+  const read = (file: string) => readFileSync(new URL(`./seed/${file}`, import.meta.url)).toString('base64');
+  const pictures = ['grow', 'fly'].map((n) => ({ picture: read(`${n}.jpg`), thumb: read(`${n}.t.jpg`) }));
   const call = async (method: string, path: string, secret?: string, body?: unknown) => {
     const r = await fetch(url + path, {
       method,
@@ -71,7 +73,7 @@ export async function seed(url: string, say: (line: string) => void, count = 30)
     const terrain = generateTerrain(islandSeed, gen);
     const world = applyEdits(emptyWorld(islandSeed, gen), terrain, growTown(terrain, islandSeed)).world;
     const parent = i > 5 && i % 5 === 0 ? posts[Math.floor(roll() * posts.length)] : undefined;
-    const body = { code: encodeTown(world), caption: CAPTIONS[i % CAPTIONS.length]!, picture: pictures[i % pictures.length]!, ...(parent ? { parent } : {}) };
+    const body = { code: encodeTown(world), caption: CAPTIONS[i % CAPTIONS.length]!, ...pictures[i % pictures.length]!, ...(parent ? { parent } : {}) };
     const { id } = (await call('POST', '/v1/posts', players[i % players.length], body)) as { id: string };
     posts.push(id);
     say(`  ${i + 1}/${count}  ${id}  ${world.blocks.size} blocks${parent ? `, built on ${parent}` : ''}`);

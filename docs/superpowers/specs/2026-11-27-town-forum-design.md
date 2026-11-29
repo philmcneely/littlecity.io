@@ -196,7 +196,7 @@ From the post, or from the banner while visiting. The town becomes a new town in
 
 One program (Node 24, TypeScript, in `server/` in this repo, MIT like the rest), with no dependencies beyond Node itself: Node's built-in HTTP server and built-in SQLite (`node:sqlite`). Built to one file (`server/dist/forum.mjs`) with the bundler Vite already brings (rolldown) so it can import the game's own town decoder (`src/world/save.ts`) with its `@/` paths.
 
-- **Data**: one folder. `forum.db` (SQLite: players, posts with the town code, comments, likes, copies) and `pics/<post id>.jpg`. Moving the server is copying this folder.
+- **Data**: one folder. `forum.db` (SQLite: players, posts with the town code, comments, likes, copies) `pics/<post id>.jpg` and its small `pics/<post id>.t.jpg` for the feed's cards. Moving the server is copying this folder.
 - **In front**: Caddy, for HTTPS certificates and nothing else, passing everything to the program on a local port.
 - **Address**: `https://towns.littlecity.io` (the API under `/v1`, post pages under `/p`, pictures under `/pics`, the admin page under `/admin`).
 - **Any origin may call it** (CORS open), so copies of the game join the same forum.
@@ -204,7 +204,7 @@ One program (Node 24, TypeScript, in `server/` in this repo, MIT like the rest),
 ### What it checks on every post
 
 - The town code decodes with the game's own `decodeTown` and has something built in it. A town from a modified copy with pieces this game does not know is refused: "This town can't be opened by Little City."
-- Limits: town code up to 200,000 characters; picture a JPEG up to 300 KB, 640 × 400; caption up to 140 characters; name 1 to 20; comment 1 to 280. Text is trimmed, and control characters and line breaks are removed.
+- Limits: town code up to 200,000 characters; picture a JPEG up to 300 KB, 640 × 400 (the optional small one up to 40 KB, 320 × 200); caption up to 140 characters; name 1 to 20; comment 1 to 280. Text is trimmed, and control characters and line breaks are removed.
 - No limit on how many towns a player posts (Derek, 2026-11-27: "don't cap posts"). Rate limits per player on the rest: 30 comments an hour, 300 likes an hour. Per network address: 300 new identities a day (loose on purpose: mainland mobile carriers and VPN exits put many players behind one address; this only stops a script). Over the limit: "Slow down a little. Try again in a few minutes."
 - A blocked player (admin page) can read but not post, comment or like, and their posts and comments are hidden from everyone else.
 
@@ -218,7 +218,7 @@ All JSON. A player proves who they are with `Authorization: Bearer <secret>`; th
 | `PUT /v1/me` `{ name }` | sets the name |
 | `GET /v1/posts?tab=top\|new\|mine&after=<cursor>` | a page of 24 posts and the next cursor |
 | `GET /v1/posts/<id>` | one post with its town code and comments |
-| `POST /v1/posts` `{ code, caption, picture, parent? }` | publishes; `picture` is base64 JPEG; `parent` is the post the town was copied from |
+| `POST /v1/posts` `{ code, caption, picture, thumb?, parent? }` | publishes; `picture` is base64 JPEG; `thumb` the same frame at 320 × 200 for the feed's cards; `parent` is the post the town was copied from |
 | `DELETE /v1/posts/<id>` | the poster's own |
 | `PUT` / `DELETE /v1/posts/<id>/like` | like, take back |
 | `POST /v1/posts/<id>/copied` | counts a copy (once per player) |
@@ -227,6 +227,7 @@ All JSON. A player proves who they are with `Authorization: Bearer <secret>`; th
 | `GET /v1/me/news` | `{ likes, comments }` new on the player's posts since they last opened the forum |
 | `POST /v1/me/seen` `{ what: 'forum' \| 'mine' }` | they opened the forum, or the Mine tab, now |
 | `GET /pics/<id>.jpg` | the picture (cached for a year; a post's picture never changes) |
+| `GET /pics/<id>.t.jpg` | the small picture the feed's cards show (the full one for a post without one) |
 | `GET /p/<id>` | the share page |
 | `GET /health` | `{ ok: true, codec: <fingerprint> }` (see Keeping the decoder in step) |
 
