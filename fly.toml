@@ -1,7 +1,7 @@
 # Global Village (the town forum server) on Fly.io: server/README.md, "On Fly.io". Owner: Forum.
 # One machine only, always on: the data is one SQLite file and a folder of pictures on its disk.
 app = "littlecity-towns"
-primary_region = "hkg"
+primary_region = "nrt"
 
 [build]
   dockerfile = "server/Dockerfile"
