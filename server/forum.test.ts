@@ -456,6 +456,53 @@ describe('feeds', () => {
     expect((await feed('new', undefined, top1.json.next)).status).toBe(400);
   });
 
+  test('Top read page by page is exactly an in-memory sort of the same rules: hundreds of posts, mixed ages and likes, blocked players left out', async () => {
+    const store = srv.forum.store;
+    const since = START - TOP_RECENT_MS;
+    const players = Array.from({ length: 12 }, () => store.addPlayer(START - 60 * DAY).id);
+    const jpeg = fakeJpeg(64, 40);
+    let s = 7;
+    const roll = (n: number) => ((s = (Math.imul(s, 1664525) + 1013904223) >>> 0) % n);
+    const all: { id: string; player: string; created: number; likes: number }[] = [];
+    for (let i = 0; i < 400; i++) {
+      // Around the 7-day line, some exactly on it, some at the same moment (ties down to the id), likes 0 to 6.
+      const created = i % 25 === 0 ? since : i % 7 === 0 ? START - 3 * DAY : START - roll(20 * DAY);
+      const player = players[roll(players.length)]!;
+      const id = store.addPost({ player, caption: '', code: 'c', parent: null, picture: jpeg }, created);
+      const likes = roll(7);
+      store.db.prepare('UPDATE posts SET likes = ? WHERE id = ?').run(likes, id);
+      all.push({ id, player, created, likes });
+    }
+    const blocked = new Set(players.slice(0, 2));
+    for (const p of blocked) store.db.prepare('UPDATE players SET blocked = 1 WHERE id = ?').run(p);
+    const expected = all
+      .filter((p) => !blocked.has(p.player))
+      .sort((a, b) => Number(b.created >= since) - Number(a.created >= since) || b.likes - a.likes || b.created - a.created || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+      .map((p) => p.id);
+    expect(expected.length).toBeGreaterThan(250);
+
+    const seen: string[] = [];
+    let after: string | undefined;
+    do {
+      const r = await feed('top', undefined, after);
+      expect(r.status).toBe(200);
+      seen.push(...r.json.posts.map((p: { id: string }) => p.id));
+      after = r.json.next ?? undefined;
+      // Time passes while reading (the 7-day line moves on): the order a reader started with holds.
+      clock += 20 * 60_000;
+    } while (after);
+    expect(seen).toEqual(expected);
+  });
+
+  test('Top\'s indexes are made in a database from before them, at start', async () => {
+    srv.forum.store.db.exec('DROP INDEX posts_top; DROP INDEX posts_recent;');
+    await srv.close();
+    srv = await startForum({ dataDir: dir, port: 0, publicUrl: 'https://towns.test', gameUrl: 'https://game.test', now: () => clock });
+    const names = srv.forum.store.db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND name IN ('posts_top', 'posts_recent') ORDER BY name").all();
+    expect(names).toEqual([{ name: 'posts_recent' }, { name: 'posts_top' }]);
+    expect((await feed('top')).status).toBe(200);
+  });
+
   test('Mine shows what is new since Mine was last opened; the button\'s news counts since the forum was opened', async () => {
     const mira = await player('mira');
     const sam = await player('sam');

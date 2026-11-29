@@ -37,6 +37,10 @@ CREATE TABLE IF NOT EXISTS posts (
 ) STRICT;
 CREATE INDEX IF NOT EXISTS posts_new ON posts (created DESC, id DESC);
 CREATE INDEX IF NOT EXISTS posts_player ON posts (player, created DESC);
+-- Top (Store.top): the last week's posts with everything their order needs (the rows themselves hold the
+-- town code, slow to read past), and the older posts most liked first. Made on start in an existing database too.
+CREATE INDEX IF NOT EXISTS posts_recent ON posts (created, likes, id, player);
+CREATE INDEX IF NOT EXISTS posts_top ON posts (likes DESC, created DESC, id DESC);
 CREATE TABLE IF NOT EXISTS likes (
   post TEXT NOT NULL REFERENCES posts(id) ON DELETE CASCADE,
   player TEXT NOT NULL REFERENCES players(id),
@@ -267,28 +271,51 @@ export class Store {
 
   /** A page of a feed: up to `limit` rows after the cursor's place. */
   feed(tab: 'top' | 'new' | 'mine', after: FeedCursor | null, opts: { since: number; me?: string; limit: number }): PostRow[] {
+    if (tab === 'top') return this.top(after?.tab === 'top' ? after : null, opts.since, opts.limit);
     const where: string[] = [];
     const params: SQLInputValue[] = [];
-    let order: string;
     if (tab === 'mine') {
       where.push('p.player = ?');
       params.push(opts.me!);
     } else where.push('pl.blocked = 0');
-    if (tab === 'top') {
-      order = '(p.created >= ?) DESC, p.likes DESC, p.created DESC, p.id DESC';
-      if (after && after.tab === 'top') {
-        where.push(`((p.created >= ?) < ? OR ((p.created >= ?) = ? AND (p.likes < ? OR (p.likes = ? AND (p.created < ? OR (p.created = ? AND p.id < ?))))))`);
-        params.push(after.since, after.recent, after.since, after.recent, after.likes, after.likes, after.created, after.created, after.id);
-      }
-    } else {
-      order = 'p.created DESC, p.id DESC';
-      if (after && after.tab !== 'top') {
-        where.push('(p.created < ? OR (p.created = ? AND p.id < ?))');
-        params.push(after.created, after.created, after.id);
-      }
+    if (after && after.tab !== 'top') {
+      where.push('(p.created < ? OR (p.created = ? AND p.id < ?))');
+      params.push(after.created, after.created, after.id);
     }
-    const orderParams: SQLInputValue[] = tab === 'top' ? [after?.tab === 'top' ? after.since : opts.since] : [];
-    return this.all<PostRow>(`SELECT ${POST_COLUMNS} FROM ${POST_FROM} WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT ?`, ...params, ...orderParams, opts.limit);
+    return this.all<PostRow>(`SELECT ${POST_COLUMNS} FROM ${POST_FROM} WHERE ${where.join(' AND ')} ORDER BY p.created DESC, p.id DESC LIMIT ?`, ...params, opts.limit);
+  }
+
+  /**
+   * Top (design, "The forum screen"): the posts since `since` (the last 7 days) most liked first, ties newer
+   * first; after them every older post in the same order. Read as two parts so no page sorts every post:
+   * the recent ones, found and sorted inside posts_recent (a week's worth, without reading the rows), then
+   * the older ones walked in order down posts_top until the page is full. The cursor says which part it
+   * stopped in. A cursor keeps the `since` of the page it started from, so a feed read across the 7-day
+   * line stays one order.
+   */
+  private top(after: Extract<FeedCursor, { tab: 'top' }> | null, now: number, limit: number): PostRow[] {
+    const since = after ? after.since : now;
+    const ORDER = 'ORDER BY p.likes DESC, p.created DESC, p.id DESC';
+    // Past the cursor's place in likes, created, id order (all descending); posts_top seeks straight to it.
+    const past = (c: typeof after, q: string): [string, SQLInputValue[]] => (c ? [`AND (${q}.likes, ${q}.created, ${q}.id) < (?, ?, ?)`, [c.likes, c.created, c.id]] : ['', []]);
+    const rows: PostRow[] = [];
+    if (!after || after.recent === 1) {
+      const [cond, params] = past(after, 'q');
+      rows.push(...this.all<PostRow>(
+        `SELECT ${POST_COLUMNS} FROM ${POST_FROM} WHERE p.id IN (
+           SELECT q.id FROM posts q INDEXED BY posts_recent CROSS JOIN players x ON x.id = q.player
+           WHERE q.created >= ? AND x.blocked = 0 ${cond} ORDER BY q.likes DESC, q.created DESC, q.id DESC LIMIT ?) ${ORDER}`,
+        since, ...params, limit));
+    }
+    if (rows.length < limit) {
+      const [cond, params] = past(after && after.recent === 0 ? after : null, 'p');
+      rows.push(...this.all<PostRow>(
+        `SELECT ${POST_COLUMNS} FROM posts p INDEXED BY posts_top CROSS JOIN players pl ON pl.id = p.player
+           LEFT JOIN posts pp ON pp.id = p.parent LEFT JOIN players ppl ON ppl.id = pp.player
+         WHERE p.created < ? AND pl.blocked = 0 ${cond} ${ORDER} LIMIT ?`,
+        since, ...params, limit - rows.length));
+    }
+    return rows;
   }
 
   /** Which of these posts the player likes. */
