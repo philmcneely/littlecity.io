@@ -80,9 +80,19 @@ export async function readJson(req: IncomingMessage, max: number, keys: readonly
   return body as Record<string, unknown>;
 }
 
-/** The caller's network address: the socket's, or behind Caddy on this machine the last X-Forwarded-For entry. */
-export function clientAddress(req: IncomingMessage): string {
+/**
+ * The caller's network address: the socket's, or behind Caddy on this machine the last
+ * X-Forwarded-For entry. On a host whose own proxy is the only way in and names the caller in a
+ * header of its own (Fly.io: Fly-Client-IP), `header` is that header's name and its value is taken.
+ */
+export function clientAddress(req: IncomingMessage, header = ''): string {
   const direct = req.socket.remoteAddress ?? '';
+  if (header) {
+    const named = req.headers[header.toLowerCase()];
+    const value = (Array.isArray(named) ? named[0] : named)?.trim();
+    if (value && value.length <= 64) return value;
+    return direct;
+  }
   const local = direct === '127.0.0.1' || direct === '::1' || direct === '::ffff:127.0.0.1';
   const fwd = req.headers['x-forwarded-for'];
   if (local && typeof fwd === 'string' && fwd.trim()) {

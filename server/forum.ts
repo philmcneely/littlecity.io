@@ -34,6 +34,12 @@ export interface ForumOptions {
   gameUrl: string;
   /** Derek's admin password; empty or absent turns the admin page off. */
   adminPassword?: string;
+  /**
+   * The header in which the host's own proxy names the caller's address (Fly.io: "fly-client-ip").
+   * Only where that proxy is the only way in. Absent: the socket's address, or Caddy's
+   * X-Forwarded-For on this machine.
+   */
+  clientHeader?: string;
   /** The clock, ms (tests move it). */
   now?: () => number;
   /** Where unexpected errors are written (stderr by default; journald keeps them). */
@@ -159,7 +165,7 @@ export function createForum(opts: ForumOptions): Forum {
 
     if (path === '/v1/players' && method === 'POST') {
       await readJson(req, LIMITS.smallBody, []);
-      if (!identities.take(clientAddress(req), t)) refuse(429, 'slowDown');
+      if (!identities.take(clientAddress(req, opts.clientHeader), t)) refuse(429, 'slowDown');
       return sendJson(res, 201, store.addPlayer(t));
     }
 
@@ -364,7 +370,7 @@ export function createForum(opts: ForumOptions): Forum {
     const read = method === 'GET' || method === 'HEAD';
     let m: RegExpExecArray | null;
 
-    if (path === '/admin' || path.startsWith('/admin/')) return admin.handle(req, res, method, path, clientAddress(req));
+    if (path === '/admin' || path.startsWith('/admin/')) return admin.handle(req, res, method, path, clientAddress(req, opts.clientHeader));
 
     if (method === 'OPTIONS') {
       res.writeHead(204, CORS);

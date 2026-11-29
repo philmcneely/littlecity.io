@@ -15,6 +15,7 @@
 //   ADMIN_PASSWORD    the admin page's password (unset: the page is off)
 //   FORUM_PUBLIC_URL  this server's address (default http://localhost:<port>)
 //   FORUM_GAME_URL    the game's address (default https://littlecity.io)
+//   FORUM_CLIENT_HEADER  the header the host's proxy names the caller's address in (Fly.io: fly-client-ip); unset behind Caddy
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -58,6 +59,7 @@ if (args[0] === '--codec') {
     port,
     host: env.HOST || '127.0.0.1',
     adminPassword: env.ADMIN_PASSWORD ?? '',
+    clientHeader: env.FORUM_CLIENT_HEADER || undefined,
     publicUrl: trim(env.FORUM_PUBLIC_URL || `http://localhost:${port}`),
     gameUrl: trim(env.FORUM_GAME_URL || 'https://littlecity.io'),
   });

@@ -33,6 +33,30 @@ The program also has these commands (on the server, prefix `sudo -u forum env FO
 | `--block <player or post id>`, `--unblock <...>` | as the admin page's Block / Unblock |
 | `--delete-post <post id>` | as the admin page's Delete |
 
+## On Fly.io
+
+Where the server runs since 2026-11-28 (Alibaba Cloud's sign-up defeated Derek). The app is `littlecity-towns`
+(`fly.toml` at the repo root), one always-on machine in Hong Kong (`hkg`) with a volume `forum_data` mounted at
+`/data` (so `forum.db` and `pics/` are `/data/forum.db` and `/data/pics/`). Fly's proxy does HTTPS; there is no
+Caddy and no systemd here. The sections below about a machine of our own (First setup, Backups to OSS,
+`tools/deploy-forum.sh`) are for a later move to one.
+
+| | |
+|---|---|
+| Deploy | `tools/deploy-forum-fly.sh` from the repo root (builds the one file, `fly deploy --ha=false`, checks `/health`) |
+| The admin password | a Fly secret: `fly secrets set ADMIN_PASSWORD=...` (restarts the machine) |
+| Logs, state | `fly logs`, `fly status` |
+| A shell on the machine | `fly ssh console`; the program's commands: `node /app/forum.mjs --block <id>` and the rest (FORUM_DATA is set) |
+| The caller's address | Fly names it in `Fly-Client-IP` (`FORUM_CLIENT_HEADER` in fly.toml); the per-address limit counts by it |
+| Backups | Fly snapshots the volume every day (`fly volumes list`, `fly volumes snapshots list <volume id>`); restore: `fly volumes create forum_data --snapshot-id <id> --region hkg`, then deploy |
+| A copy of the data on the Mac | `fly ssh console -C "node /app/forum.mjs --backup /data/copy.db"`, then `fly ssh sftp get /data/copy.db`, then remove it there |
+| The address | `towns.littlecity.io`: `fly certs add towns.littlecity.io`, and the DNS records it names, in Cloudflare as "DNS only" |
+| Never | a second machine (`fly scale count 2`): the data is one file on one disk |
+
+Mainland China: Fly announces its addresses from everywhere, and visitors from the mainland are often carried to
+Los Angeles first even though the machine is in Hong Kong. It works, more slowly than a Hong Kong address of our
+own would. Moving is copying `/data` to a new machine and pointing `towns.littlecity.io` at it.
+
 ## First setup, from an empty machine
 
 An Alibaba Cloud (international) Simple Application Server in Hong Kong, Ubuntu 24.04, 2 GB memory.

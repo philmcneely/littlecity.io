@@ -146,6 +146,17 @@ describe('identity', () => {
   });
 });
 
+describe('behind a host\'s own proxy (Fly.io)', () => {
+  test('the caller\'s address is the named header\'s, so the identity limit counts people and not the proxy', async () => {
+    await srv.close();
+    srv = await startForum({ dataDir: dir, port: 0, publicUrl: 'https://towns.test', gameUrl: 'https://game.test', clientHeader: 'Fly-Client-IP', now: () => clock, log: (m) => logged.push(m) });
+    const as = (ip: string) => call('POST', '/v1/players', { headers: { 'fly-client-ip': ip, 'x-forwarded-for': '7.7.7.7' } });
+    for (let i = 0; i < LIMITS.identitiesPerDay; i++) expect((await as('1.2.3.4')).status).toBe(201);
+    expect((await as('1.2.3.4')).status).toBe(429);
+    expect((await as('5.6.7.8')).status).toBe(201);
+  });
+});
+
 describe('posting', () => {
   test('a post: in New, Top and Mine, opened with its town code, its picture served for a year', async () => {
     const me = await player('mira');
