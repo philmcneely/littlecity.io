@@ -13,7 +13,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import { ENTRIES, GROUPS } from '@/guide/entries';
-import { SILLY } from '@/style/stats';
 import { HOUSE_STYLES } from '@/style/houses';
 import { ISLAND_KIND_NAMES } from '@/terrain/kinds';
 import { CHARACTER_NAMES } from '@/townmaker/character';
@@ -44,7 +43,6 @@ function dataLines(): Line[] {
     add(e.how, `guide ${e.id} how`);
     add(e.when, `guide ${e.id} when`);
   }
-  for (const [k, v] of Object.entries(SILLY)) add(v, `SILLY.${k}`);
   for (const s of HOUSE_STYLES) {
     add(s.name, `HOUSE_STYLES ${s.name} name`);
     add(s.hint, `HOUSE_STYLES ${s.name} hint`);

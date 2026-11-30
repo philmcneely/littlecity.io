@@ -690,11 +690,10 @@ function frame(now: number): void {
   ui?.frame();
   // L57, L63: a note when a wedding, a beach day or another scene is on (one at a time, now and then).
   if (ui) (note ??= sceneNote(ui)).update(view.stage);
-  // The strip at the top right: how many live here, how happy they are, something silly.
-  if (ui) {
-    const v = statsWatch.update(view.stage, performance.now());
-    // (Watched while hidden too: the town's mood goes on, and what has happened is there when it is shown.)
-    if (v && statsOn) (statsStrip ??= createStatsStrip(ui.el)).show(v);
+  // The strip at the top right: how many live here.
+  if (ui && statsOn) {
+    const v = statsWatch.update(performance.now());
+    if (v) (statsStrip ??= createStatsStrip(ui.el)).show(v);
   }
   requestAnimationFrame(frame);
 }

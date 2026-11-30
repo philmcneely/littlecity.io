@@ -20,16 +20,6 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  transition: opacity 0.2s ease;
-}
-.lc-stat[hidden] {
-  display: none;
-}
-.lc-stat-silly {
-  order: -1; /* the variable-width chip goes first, so the steady ones stay put against the right edge */
-}
-.lc-stat-out {
-  opacity: 0;
 }
 .lc-stat-sr {
   position: absolute;
@@ -50,20 +40,9 @@
   font-variant-numeric: tabular-nums;
   font-weight: 600;
 }
-.lc-stat-label {
-  opacity: 0.8;
-}
-@media (prefers-reduced-motion: reduce) {
-  .lc-stat {
-    transition: none;
-  }
-}
-/* Phones: under the top-right group, and only the first two chips. */
+/* Phones: under the top-right group. */
 @media (pointer: coarse), (max-width: 640px) {
   .lc-stats {
     top: calc(64px + env(safe-area-inset-top));
-  }
-  .lc-stat-silly {
-    display: none;
   }
 }
