@@ -11,6 +11,12 @@
 //
 // The copy lives in the view's dynamic pool on a slot of its own, and is
 // gone when it comes to rest. Nothing else is drawn differently.
+//
+// Another town opened (a visit, My towns, a new island) starts the town's
+// clock again from nought: a copy still moving then (or one the change of
+// town itself started) would wait for the old time to come round, minutes
+// later, and stand over the new town as slabs of the old one's land. So a
+// clock that goes back, or a whole different island, ends every motion.
 
 import { CELL_H, columnIndex, inColumnBounds, SIZE_X, SIZE_Z } from '@/core/grid';
 import type { MeshData } from '@/gen/mesh';
@@ -65,12 +71,18 @@ export function digOffset(t: number): number {
 export function createGroundMotion(pool: VertexPool, slots: SlotTable, build: (cols: number[], plan: ShapePlan) => MeshData): GroundMotion {
   let motions: Motion[] = [];
   let n = 0;
+  /** The clock at the last tick: one that goes back is another town's. */
+  let lastNow = -Infinity;
   let last: number[] = [];
   const m = new Float32Array(16);
 
   const stop = (mo: Motion): void => {
     pool.remove(mo.key);
     slots.release(mo.slot);
+  };
+  const clear = (): void => {
+    for (const mo of motions) stop(mo);
+    motions = [];
   };
   const pose = (mo: Motion, now: number): boolean => {
     const t = Math.max(0, (now - mo.start) / mo.time);
@@ -95,12 +107,19 @@ export function createGroundMotion(pool: VertexPool, slots: SlotTable, build: (c
     changed(prev, next, now) {
       last = [];
       if (!prev || prev.terrain === next.terrain) return;
+      // The clock has gone back since the last tick: another town (its motions are ended at the next tick).
+      if (now < lastNow) return;
       const a = prev.terrain.height, b = next.terrain.height;
       const up: number[] = [], down: number[] = [];
       for (let i = 0; i < a.length; i++) {
         if (a[i] === b[i]) continue;
         (b[i]! > a[i]! ? up : down).push(i);
-        if (up.length + down.length > MOST) return;
+        if (up.length + down.length > MOST) {
+          // A different island: whatever was still moving was the old one's.
+          last = [];
+          clear();
+          return;
+        }
       }
       last = [...up, ...down];
       if (up.length) add(up, next, 1, now);
@@ -143,6 +162,9 @@ export function createGroundMotion(pool: VertexPool, slots: SlotTable, build: (c
       for (const [d, cols] of byDelay) add(cols, prev, -1, now + d * FLOW_DELAY);
     },
     tick(now) {
+      const back = now < lastNow;
+      lastNow = now;
+      if (back) clear();
       if (motions.length === 0) return;
       const keep: Motion[] = [];
       for (const mo of motions) {
@@ -154,9 +176,6 @@ export function createGroundMotion(pool: VertexPool, slots: SlotTable, build: (c
     get last() {
       return last;
     },
-    clear() {
-      for (const mo of motions) stop(mo);
-      motions = [];
-    },
+    clear,
   };
 }

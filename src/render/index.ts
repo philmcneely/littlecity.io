@@ -1566,7 +1566,8 @@ export function createTownView(canvas: HTMLCanvasElement, opts: ViewOptions = {}
       busy = false;
       // Camera damping runs on life time, which is already clamped to 100 ms a step.
       const seconds = signals.time.seconds;
-      const dt = lastSeconds === null ? 0 : seconds - lastSeconds;
+      // (Another town starts its clock again: no step backwards.)
+      const dt = lastSeconds === null ? 0 : Math.max(0, seconds - lastSeconds);
       lastSeconds = seconds;
       groundMotion.tick(seconds);
       if (!samePose(shown, goal)) {
