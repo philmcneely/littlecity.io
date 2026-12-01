@@ -11,6 +11,10 @@ import { CHINA } from './showcase-china';
 import { CN_CLASSIC } from './showcase-cn-classic';
 import { CN_TALL } from './showcase-cn-tall';
 import { CN_TRENDS } from './showcase-cn-trends';
+import { R4_DREAM } from './showcase-r4-dream';
+import { R4_NATURE } from './showcase-r4-nature';
+import { R4_TOYS } from './showcase-r4-toys';
+import { R4_STORIES } from './showcase-r4-stories';
 import { FANTASY } from './showcase-fantasy';
 import { C, attempt, dice, dist, each, HI, island, LO, ring, TOP, type Made, type Recipe, type ShowcaseTown } from './showcase-kit';
 import { MARBLE } from './showcase-marble';
@@ -562,6 +566,18 @@ const RECIPES: readonly Recipe[] = [
  * titles; and several left without a name, which the game posts as Anonymous in the poster's own language.
  */
 const FEED: readonly (readonly [id: string, title: string, author: string])[] = [
+  ['last-lighthouse', 'someone\'s still up in the boathouse', 'wren'],
+  ['puzzle-cube', 'dropped a piece', 'pixelpotato'],
+  ['whale', 'we live on a whale now 🐋', '小鲸鱼'],
+  ['trackway', 'something walked through last night. we take the ferry to work now', 'fern'],
+  ['moon', 'the moon fell in the sea so we moved in 🌙', '月见团子'],
+  ['sleeping-giant', 'shh, he\'s sleeping', 'june_bug'],
+  ['teapot', 'tea for the whole town ☕', '柚子茶'],
+  ['endless-stairs', 'follow them round and you end up where you started', 'moss'],
+  ['crop-circles', 'woke up to this in the wheat', 'hank'],
+  ['ice-cream', 'melting 🍦', 'ゆき'],
+  ['after-the-flood', 'we moved up the hill', 'Anonymous'],
+  ['turtle', 'slow island 🐢', '바다거북'],
   ['lujiazui', '魔都天际线 🌃 东方明珠＋陆家嘴三件套，开瓶器那个洞我抠了好久', '上海小囡'],
   ['erbin', '尔滨你让我感到陌生 ❄️ 南方小土豆请上滑梯', '南方小土豆'],
   ['canton-tower', '小蛮腰 💃', '广州靓仔'],
@@ -622,7 +638,7 @@ const FEED: readonly (readonly [id: string, title: string, author: string])[] = 
  * the feed's first card comes last. Throws if a town does not survive its own code, or has no place in the feed.
  */
 export function showcase(only?: readonly string[]): ShowcaseTown[] {
-  const recipes = new Map([...RECIPES, ...ART, ...STONE, ...WATER, ...MARBLE, ...CHINA, ...WONDERS, ...FANTASY, ...SEASONS, ...CN_TALL, ...CN_CLASSIC, ...CN_TRENDS].map((r) => [r.id, r]));
+  const recipes = new Map([...RECIPES, ...ART, ...STONE, ...WATER, ...MARBLE, ...CHINA, ...WONDERS, ...FANTASY, ...SEASONS, ...CN_TALL, ...CN_CLASSIC, ...CN_TRENDS, ...R4_DREAM, ...R4_NATURE, ...R4_TOYS, ...R4_STORIES].map((r) => [r.id, r]));
   // A town not yet given its place and title in the feed goes first, under its working title.
   const feed = [...[...recipes.values()].filter((r) => !FEED.some(([f]) => f === r.id)).map((r) => [r.id, r.title, 'Little City'] as const), ...FEED];
   const out: ShowcaseTown[] = [];
