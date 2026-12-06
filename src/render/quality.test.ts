@@ -285,6 +285,38 @@ describe('a frame rate that has nothing to do with the drawing', () => {
     }
   });
 
+  test('a stall as the page starts, then slow at every level alike (a weak laptop): not left rough for the rest of the visit', () => {
+    // Found 2026-12-06 in the live numbers: an Intel UHD 600 laptop at its roughest level for every hour it
+    // played, 19 a second, as fast as it was at the levels above. A few seconds of stall (the town loading and
+    // growing) sent it straight down; the stall passed by itself, so going down seemed to have helped, and a
+    // device never fast never looked up again.
+    for (const [after, stall] of [[50, 200], [33.3, 200], [45, 120]] as const) {
+      for (const start of [0, 2]) {
+        const r = play(1, (_l, t) => (t < 8000 ? stall : after), 300, start);
+        expect(r.settled, `${after} ms after ${stall} ms, from ${start}: ${JSON.stringify(r.path)}`).toBe(0);
+      }
+    }
+    // Every other frame two refreshes, at every level: as before.
+    expect(play(1, (_l, t, n) => (t < 8000 ? 200 : n % 2 ? 66.7 : 33.3), 300, 2).settled).toBe(0);
+    // A stall long enough to still be on when it first looks up (a town growing by itself for 20 s).
+    for (const start of [0, 2]) expect(play(1, (_l, t) => (t < 20_000 ? 120 : 50), 300, start).settled, `from ${start}`).toBe(0);
+    // Neither slow nor fast after it (50 a second): not rough either.
+    for (const start of [0, 2]) expect(play(1, (_l, t) => (t < 8000 ? 200 : 20), 300, start).settled, `from ${start}`).toBe(0);
+  });
+
+  test('a stall as the page starts, then a little faster at each level down: the climb stops where a level costs', () => {
+    // At 60 Hz the third level up costs a whole refresh (67 ms against 50): it settles one below it.
+    const r = play(1, (l, t) => (t < 8000 ? 200 : Math.ceil((45 + 4 * (5 - l)) / 16.67) * 16.67), 300, 0);
+    expect(r.settled).toBe(4);
+    expect(r.path.filter((c) => c.at > 60_000), JSON.stringify(r.path)).toEqual([]);
+  });
+
+  test('a stall as the page starts on a device that does need its rough level: it looks up once, and keeps it', () => {
+    const r = play(1, (l, t) => (t < 8000 ? 200 : 160 - 18 * l), 600, 2);
+    expect(r.settled).toBe(5);
+    expect(r.path.filter((c) => c.at > 8000).length, JSON.stringify(r.path)).toBeLessThanOrEqual(2);
+  });
+
   test('two refreshes a frame until the third level (the screen rounds a frame up): it still finds it', () => {
     expect(play(1, (l) => (l < 2 ? 33.3 : 16.7), 300).settled).toBe(2);
   });

@@ -140,6 +140,11 @@ export const GOVERNOR = {
   worthLong: 0.5,
   /** The device's own pace (found by going down for nothing) holds while the median is within this much of it. */
   ownPace: 1.2,
+  /**
+   * The same, for a pace found at the bottom after a stall (see the governor): a level above is free only
+   * this close to it, every level judged against that same pace, so small costs do not add up on the way up.
+   */
+  probePace: 1.05,
   /** A window is judged on at least this many frames, however long they take. */
   fewest: 5,
   /** Frames in which the page itself was busy are judged only when there are no others, and only as hopeless: longer than this, its own work taken off. */
@@ -193,9 +198,15 @@ export function createGovernor(levels: number, start = 0, rough: (level: number)
   /** Going down: from which level, and how long and how uneven the frames were there. */
   let attempt: { from: number; median: number; long: number } | null = null;
   /** Going down was for nothing: the pace (median frame, share of long ones) that is this device's own. */
-  let own: { median: number; long: number } | null = null;
+  let own: { median: number; long: number; probe?: true } | null = null;
   /** Where an attempt that did help came from: tried again in one step once frames are fast (a stall that passed). */
   let before: number | null = null;
+  /**
+   * The window that last sent it down, until it is looked into: its median frame, and whether it was a level
+   * up that failed. A stall's (longer than `crawl`) is no measure of the levels it went past; nor is a level
+   * up that failed no slower than the level below turns out to be (it failed in a stall that had not passed).
+   */
+  let downFrom: { median: number; trial: boolean } | null = null;
   /** It started below its sharpest, on somebody's word (last time's, or the device's): not yet known to be needed. */
   let untested = start > 0;
 
@@ -216,7 +227,7 @@ export function createGovernor(levels: number, start = 0, rough: (level: number)
     if (s.length < GOVERNOR.fewest) return ok;
     const median = s[s.length >> 1]!;
     const p90 = s[Math.floor(s.length * 0.9)]!;
-    if (own && median <= own.median * GOVERNOR.ownPace) {
+    if (own && median <= own.median * (own.probe ? GOVERNOR.probePace : GOVERNOR.ownPace)) {
       // This device's own pace: no slower than it is anyway, and nothing to be had by going down.
       const long = s.filter((g) => g > own!.median * GOVERNOR.longRatio).length / s.length;
       if (long <= Math.max(GOVERNOR.slowShare, own.long * 1.5)) return { verdict: 'fast', median, long };
@@ -231,6 +242,23 @@ export function createGovernor(levels: number, start = 0, rough: (level: number)
     let to = median > GOVERNOR.stall ? levels - 1 : Math.min(levels - 1, level + (median > GOVERNOR.crawl ? 2 : 1));
     if (median <= GOVERNOR.roughAt) while (to > level && rough(to)) to--;
     return to;
+  };
+  /**
+   * Sent down by a stall (the town loading, a lot happening at once) and well faster since, or by a level up
+   * that failed no slower than here: the levels in between are not known to cost anything. A stall passes
+   * by itself, and a device never fast never looks up again (an Intel UHD 600 laptop, 2026-12-06: its
+   * roughest level for every hour it played, no faster there than at the levels above). This pace is the
+   * device's own; one level up, to see what it costs. A level that costs nothing is judged fast against it
+   * and the climb goes on, a level at a time; one that costs is a trial that fails, and back down to stay.
+   */
+  const lookUp = (v: Verdict): void => {
+    if (level === 0 || !downFrom || own?.probe || (trial && clock <= trial.until)) return;
+    const unproven = downFrom.median > GOVERNOR.crawl ? v.median <= downFrom.median * GOVERNOR.worth : downFrom.trial && downFrom.median * GOVERNOR.worth <= v.median;
+    if (!unproven) return;
+    own = { median: v.median, long: v.long, probe: true };
+    pending = { to: level - 1, since: clock, up: true };
+    downFrom = null;
+    slowRun = 0;
   };
   const helped = (v: Verdict): boolean => {
     if (!attempt) return true;
@@ -285,10 +313,17 @@ export function createGovernor(levels: number, start = 0, rough: (level: number)
           // The level up was too much: back, and wait longer before the next try.
           pending = { to: trial.from, since: clock, up: false };
           trial = null;
+          downFrom = { median, trial: true };
+          slowRun = 0;
+          if (own?.probe) {
+            // Looking up from a stall found what the level above costs: the climb is over (the pace it found
+            // still holds below, so not down again for nothing), until frames are well faster than that pace.
+            noUpUntil = Infinity;
+            return null;
+          }
           own = null;
           noUpUntil = clock + nextBackoff;
           nextBackoff *= 2;
-          slowRun = 0;
           return null;
         }
         const to = below(median);
@@ -298,6 +333,7 @@ export function createGovernor(levels: number, start = 0, rough: (level: number)
         if (to > level) {
           untested = false;
           attempt ??= { from: level, median, long: v.long };
+          downFrom = { median, trial: false };
           pending = { to, since: clock, up: false, now: median > GOVERNOR.crawl };
           slowRun = 0;
           // A level it had come back up to, that kept up for a while and no longer does (a level at
@@ -321,16 +357,22 @@ export function createGovernor(levels: number, start = 0, rough: (level: number)
           own = { median, long: v.long };
           slowRun = 0;
         }
+        if (!pending) lookUp(v);
         return null;
       }
       // (A pace that was the device's own, and is left well behind: a cap lifted.)
-      if (own && median > 0 && median < own.median * 0.7) own = null;
+      if (own && median > 0 && median < own.median * 0.7) {
+        own = null;
+        if (noUpUntil === Infinity) noUpUntil = clock;
+      }
       if (attempt && verdict !== 'ok') {
         if (median > 0 && level > attempt.from && attempt.median > GOVERNOR.crawl) before = attempt.from;
         attempt = null;
       }
       slowRun = 0;
       if (trial && clock > trial.until) trial = null;
+      // Neither slow nor fast (40 to 60 a second), after a stall: perhaps sharper for the same.
+      if (verdict === 'ok' && median > 0) lookUp(v);
       if (verdict === 'fast') {
         fastRun++;
         if (fastRun >= GOVERNOR.fastWindows && level > 0 && clock >= noUpUntil) {
