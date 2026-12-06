@@ -1,6 +1,7 @@
 // Global Village's server, every call, in-process on a random port with a temporary data folder
 // (design "Tests", Server). Owner: Forum.
 
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -719,6 +720,15 @@ describe('pages', () => {
     expect(page.replace(/\s+/g, ' ')).toMatch(/<th>Players<\/th><td>1<\/td><td>1<\/td>/);
     expect((await fetch(`${srv.url}/admin/pics/${id}.jpg`, { headers: { cookie } })).status).toBe(200);
     expect((await fetch(`${srv.url}/admin/pics/${id}.jpg`)).status).toBe(403);
+    // The one script (saving in place, the docked town) is allowed by its hash only, and the town opens in the
+    // game sandboxed (no origin of its own: no storage, so the browser's own towns are out of its reach), without analytics.
+    const head = (await fetch(`${srv.url}/admin`, { headers: { cookie } })).headers.get('content-security-policy') ?? '';
+    const script = /<script>([\s\S]*?)<\/script>/.exec(page)?.[1] ?? '';
+    expect(head).toContain(`script-src 'sha256-${createHash('sha256').update(script, 'utf8').digest('base64')}'`);
+    expect(head).toContain('frame-src https://game.test');
+    expect(page).toContain(`data-town="https://game.test/?post=${id}&amp;analytics=off"`);
+    expect(page).toMatch(/<iframe [^>]*sandbox="allow-scripts allow-pointer-lock"/);
+    expect(page).not.toMatch(/sandbox="[^"]*allow-same-origin/);
     // Without the token, or without the cookie, nothing happens.
     const forged = await fetch(`${srv.url}/admin/delete-post`, { method: 'POST', body: `id=${id}&csrf=nope`, headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, redirect: 'manual' });
     expect(forged.status).toBe(403);

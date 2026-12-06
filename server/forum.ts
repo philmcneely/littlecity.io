@@ -73,7 +73,7 @@ export function createForum(opts: ForumOptions): Forum {
   const cache = new Map<string, { at: number; page: Page }>();
   /** Players who wrote something lately, and when: they read the feeds fresh. */
   const wrote = new Map<string, number>();
-  const admin = new Admin(store, { password: opts.adminPassword ?? '', secureCookie: opts.publicUrl.startsWith('https:'), now, forget: () => cache.clear() });
+  const admin = new Admin(store, { password: opts.adminPassword ?? '', secureCookie: opts.publicUrl.startsWith('https:'), gameUrl: opts.gameUrl, now, forget: () => cache.clear() });
   const codec = codecFingerprint();
   let lastSweep = now();
 

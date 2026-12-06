@@ -3,8 +3,12 @@
 // Behind one password (ADMIN_PASSWORD on the server; empty turns the page off). Signing in sets a
 // session cookie (HttpOnly, SameSite=Strict, Secure over HTTPS, 12 hours); every action is a form
 // POST carrying the session's own token as well. The password is compared in constant time, and
-// sign-in tries are limited per address. English only, plain HTML, no script; every player's text
-// is escaped (html.ts).
+// sign-in tries are limited per address. English only, plain HTML; every player's text is escaped (html.ts).
+// One small script (VIEWER_SCRIPT, allowed by its hash) does two things, and the page still works without it:
+// a form is sent in the background and only the page's content is swapped for the answer, so the list stays
+// where it was scrolled to; and a post's picture opens the town itself in the game, docked beside the list.
+// The game runs there sandboxed with no origin of its own: it can read and write no storage, so nothing
+// done in it can touch the towns kept in this browser, and it sends no analytics.
 //
 // The page: totals (players, posts, comments, likes: today and ever), then three lists, each searchable
 // and paged: posts (newest or most liked first; set the like and copy counts, edit the caption, set when
@@ -38,13 +42,56 @@ interface Session {
 
 const sha = (s: string): Buffer => createHash('sha256').update(s, 'utf8').digest();
 
+/** The page's one script (see the top of this file). No player text is ever put into it. */
+const VIEWER_SCRIPT = `(() => {
+  const main = () => document.getElementById('main');
+  document.addEventListener('submit', async (e) => {
+    const form = e.target;
+    if (!(form instanceof HTMLFormElement) || form.method !== 'post' || form.dataset.plain !== undefined) return;
+    e.preventDefault();
+    const y = window.scrollY;
+    const sent = form.querySelector('button');
+    if (sent) sent.disabled = true;
+    try {
+      const r = await fetch(form.action, { method: 'POST', body: new URLSearchParams(new FormData(form)), credentials: 'same-origin' });
+      const html = await r.text();
+      const next = new DOMParser().parseFromString(html, 'text/html').getElementById('main');
+      if (!r.ok || !next) { document.open(); document.write(html); document.close(); return; }
+      main().replaceWith(next);
+      window.scrollTo(0, y);
+      const again = next.querySelector('form[action="' + form.getAttribute('action') + '"] input[name="id"][value="' + (form.elements.namedItem('id')?.value ?? '') + '"]')?.closest('form')?.querySelector('button');
+      if (again) { again.classList.add('saved'); setTimeout(() => again.classList.remove('saved'), 1200); }
+    } catch {
+      if (sent) sent.disabled = false;
+      alert('No answer from the server. Nothing was changed on this page.');
+    }
+  });
+  const viewer = document.getElementById('viewer');
+  const frame = viewer.querySelector('iframe');
+  const shut = () => { viewer.hidden = true; frame.src = 'about:blank'; document.body.classList.remove('viewing'); };
+  document.addEventListener('click', (e) => {
+    const a = e.target instanceof Element ? e.target.closest('a[data-town]') : null;
+    if (a) {
+      if (e.metaKey || e.ctrlKey || e.shiftKey) return;
+      e.preventDefault();
+      frame.src = a.dataset.town;
+      viewer.querySelector('.title').textContent = a.dataset.title || '';
+      viewer.querySelector('a.tab').href = a.href;
+      viewer.hidden = false;
+      document.body.classList.add('viewing');
+    } else if (e.target instanceof Element && e.target.closest('#viewer button.close')) shut();
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !viewer.hidden && document.activeElement !== frame) shut(); });
+})();`;
+const VIEWER_HASH = `'sha256-${createHash('sha256').update(VIEWER_SCRIPT, 'utf8').digest('base64')}'`;
+
 export class Admin {
   private sessions = new Map<string, Session>();
   private tries = new Limiter(10, 15 * 60 * 1000);
 
   constructor(
     private readonly store: Store,
-    private readonly opts: { password: string; secureCookie: boolean; now: () => number; forget: () => void },
+    private readonly opts: { password: string; secureCookie: boolean; gameUrl: string; now: () => number; forget: () => void },
   ) {}
 
   sweep(t: number): void {
@@ -176,7 +223,10 @@ export class Admin {
     const back = here({});
     const hidden = (id: string) => `<input type="hidden" name="csrf" value="${esc(s.csrf)}"><input type="hidden" name="id" value="${esc(id)}"><input type="hidden" name="back" value="${esc(back)}">`;
     const button = (action: string, id: string, label: string, cls = '') =>
-      `<form method="post" action="/admin/${action}">${hidden(id)}<button${cls ? ` class="${cls}"` : ''}>${esc(label)}</button></form>`;
+      `<form method="post" action="/admin/${action}"${action === 'logout' ? ' data-plain' : ''}>${hidden(id)}<button${cls ? ` class="${cls}"` : ''}>${esc(label)}</button></form>`;
+    /** A post's town in the game, as the docked viewer opens it (sandboxed: see the top of this file). */
+    const town = (id: string, caption: string) =>
+      `href="/p/${esc(id)}" data-town="${esc(`${this.opts.gameUrl}/?post=${encodeURIComponent(id)}&analytics=off`)}" data-title="${esc(caption)}"`;
     const field = (action: string, id: string, input: string, label: string) => `<form method="post" action="/admin/${action}">${hidden(id)}${input}<button>${esc(label)}</button></form>`;
     const when = (ms: number) => `${esc(new Date(ms).toISOString().slice(0, 16).replace('T', ' '))} <small>(${esc(((t - ms) / HOUR).toFixed(1))} h ago)</small>`;
     const who = (name: string | null, id: string, blocked: number) =>
@@ -195,7 +245,7 @@ export class Admin {
       const sort = query.get('sort') === 'top' ? 'top' : 'new';
       const { rows, total: n } = this.store.adminPosts({ q, sort, limit: PAGE, offset });
       const list = rows.map((p) => `<tr>
-<td><a href="/p/${esc(p.id)}"><img src="/admin/pics/${esc(p.id)}.jpg" alt="" width="160" height="100" loading="lazy"></a><small>${esc(p.id)}</small></td>
+<td><a ${town(p.id, p.caption)}><img src="/admin/pics/${esc(p.id)}.jpg" alt="" width="160" height="100" loading="lazy"></a><small>${esc(p.id)}</small></td>
 <td class="text">${field('set-caption', p.id, `<textarea name="text" rows="2" cols="34" maxlength="140">${esc(p.caption)}</textarea>`, 'Save caption')}
 <div>${who(p.name, p.player, p.player_blocked)}</div><div>${when(p.created)}</div>${field('set-time', p.id, `<input type="number" name="hours" step="0.1" min="0" value="${esc(((t - p.created) / HOUR).toFixed(1))}" class="n">`, 'h ago: set')}</td>
 <td>${field('set-likes', p.id, `♥ <input type="number" name="n" min="0" value="${esc(p.likes)}" class="n">`, 'Set likes')}<br>
@@ -219,7 +269,7 @@ ${search('caption, name, post or player id', sort === 'top' ? '<input type="hidd
 <td><a href="/admin?view=comments&amp;post=${esc(c.post)}">${esc(c.caption ?? c.post)}</a></td>
 <td>${button('delete-comment', c.id, 'Delete', 'danger')}${c.blocked ? button('unblock', c.player, 'Unblock') : button('block', c.player, 'Block')}</td></tr>`);
       body = `<h2>${post ? `Comments on “${esc(target?.caption ?? post)}”` : player ? 'Comments by one player' : 'All comments'}</h2>
-${post || player ? `<p><a href="/admin?view=comments">← all comments</a>${post ? ` · <a href="/p/${esc(post)}">the post</a>` : ''}</p>` : ''}
+${post || player ? `<p><a href="/admin?view=comments">← all comments</a>${post ? ` · <a ${town(post, target?.caption ?? '')}>the town</a>` : ''}</p>` : ''}
 ${post && target ? `<form method="post" action="/admin/comment-as">${hidden(post)}<input name="name" maxlength="20" placeholder="name" size="12"> <input name="text" maxlength="280" placeholder="add a comment as that name" size="50"> <button>Comment</button></form>` : ''}
 ${search('text or name', `${post ? `<input type="hidden" name="post" value="${esc(post)}">` : ''}${player ? `<input type="hidden" name="player" value="${esc(player)}">` : ''}`)}${pager(n)}
 <form method="post" action="/admin/delete-comments" id="bulk"><input type="hidden" name="csrf" value="${esc(s.csrf)}"><input type="hidden" name="back" value="${esc(back)}"><button class="danger">Delete the ticked comments</button></form>
@@ -236,12 +286,22 @@ ${search('text or name', `${post ? `<input type="hidden" name="post" value="${es
 ${search('name or player id')}${pager(n)}<table>${list.join('') || '<tr><td>Nobody.</td></tr>'}</table>${pager(n)}`;
     }
 
-    page(res, 200, 'Global Village admin', `
+    const game = new URL(this.opts.gameUrl).origin;
+    page(
+      res,
+      200,
+      'Global Village admin',
+      `<div id="main">
 <header><h1>Global Village admin</h1>${button('logout', '', 'Sign out')}</header>
 <table class="totals"><tr><th></th><th>Today (UTC)</th><th>Ever</th></tr>
 ${total('Players', 'players')}${total('Posts', 'posts')}${total('Comments', 'comments')}${total('Likes', 'likes')}</table>
 <nav>${tab('posts', 'Posts')} · ${tab('comments', 'Comments')} · ${tab('players', 'Players')}</nav>
-${body}`);
+${body}</div>
+<aside id="viewer" hidden><div class="bar"><span class="title"></span><a class="tab" target="_blank" rel="noopener">open in a tab</a><button class="close" type="button">Close ✕</button></div>
+<iframe title="The town" sandbox="allow-scripts allow-pointer-lock" allow="fullscreen" src="about:blank"></iframe></aside>
+<script>${VIEWER_SCRIPT}</script>`,
+      { 'Content-Security-Policy': `default-src 'none'; img-src 'self'; style-src 'unsafe-inline'; script-src ${VIEWER_HASH}; connect-src 'self'; frame-src ${game}; form-action 'self'; frame-ancestors 'none'; base-uri 'none'` },
+    );
   }
 }
 
@@ -260,7 +320,7 @@ ${message ? `<p class="msg">${esc(message)}</p>` : ''}
 <form method="post" action="/admin/login"><label>Password <input type="password" name="password" autocomplete="current-password" autofocus></label> <button>Sign in</button></form>`);
 }
 
-function page(res: ServerResponse, status: number, title: string, body: string): void {
+function page(res: ServerResponse, status: number, title: string, body: string, headers: Record<string, string> = {}): void {
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>${esc(title)}</title>
@@ -275,7 +335,14 @@ small{color:#888;display:block}.msg{color:#a00}
 nav{margin:1em 0;font-size:16px}input.n{width:6em}button.danger{color:#a00}.search{display:block;margin:.5em 0}.pager{color:#555}
 textarea{font:inherit}
 img{display:block;background:#eee}
+button.saved{background:#cfc}
+#viewer{position:fixed;top:0;right:0;bottom:0;width:50vw;display:flex;flex-direction:column;background:#fff;border-left:1px solid #ccc;box-shadow:-4px 0 12px rgba(0,0,0,.12)}
+#viewer[hidden]{display:none}
+#viewer .bar{display:flex;gap:1em;align-items:center;padding:6px 10px;border-bottom:1px solid #ddd}
+#viewer .title{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+#viewer iframe{flex:1;border:0;width:100%}
+body.viewing #main{margin-right:50vw}
 </style></head><body>${body}</body></html>`;
-  res.writeHead(status, { ...PAGE_HEADERS, 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) });
+  res.writeHead(status, { ...PAGE_HEADERS, ...headers, 'Cache-Control': 'no-store', 'Content-Length': Buffer.byteLength(html) });
   res.end(html);
 }
