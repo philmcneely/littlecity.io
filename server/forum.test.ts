@@ -413,7 +413,7 @@ describe('likes, copies, comments', () => {
 });
 
 describe('feeds', () => {
-  test('Top: the last 7 days most liked first (ties newer first), then older posts most liked first', async () => {
+  test('Top: every post most liked first, all time (ties newer first)', async () => {
     const me = await player('mira');
     const fans = await Promise.all(Array.from({ length: 5 }, () => player(null)));
     const at = async (ago: number, likes: number) => {
@@ -426,14 +426,14 @@ describe('feeds', () => {
     const oldQuiet = await at(30 * DAY, 1);
     const recentOne = await at(2 * DAY, 1);
     const recentTwo = await at(3 * DAY, 2);
-    const justInside = await at(TOP_RECENT_MS - HOUR, 0);
-    const justOutside = await at(TOP_RECENT_MS + HOUR, 0);
+    const fresh = await at(HOUR, 0);
     const tieOlder = await at(4 * DAY, 1);
     clock = START + 20_000; // past the writer's fresh window and the cache
+    expect(TOP_RECENT_MS).toBe(0);
     const top = await feed('top');
-    expect(top.json.posts.map((p: { id: string }) => p.id)).toEqual([recentTwo, recentOne, tieOlder, justInside, oldFamous, oldQuiet, justOutside]);
+    expect(top.json.posts.map((p: { id: string }) => p.id)).toEqual([oldFamous, recentTwo, recentOne, tieOlder, oldQuiet, fresh]);
     const newest = await feed('new');
-    expect(newest.json.posts.map((p: { id: string }) => p.id)).toEqual([recentOne, recentTwo, tieOlder, justInside, justOutside, oldFamous, oldQuiet]);
+    expect(newest.json.posts.map((p: { id: string }) => p.id)).toEqual([fresh, recentOne, recentTwo, tieOlder, oldFamous, oldQuiet]);
   });
 
   test('pages of 24 with a cursor: every post once, in order, on New, Top and Mine', async () => {

@@ -48,8 +48,11 @@ export interface ForumOptions {
 
 const DAY = 24 * 60 * 60 * 1000;
 const HOUR = 60 * 60 * 1000;
-/** Top: the posts of this long ago and since come first. */
-export const TOP_RECENT_MS = 7 * DAY;
+/**
+ * Top: the posts of this long ago and since come first. 0: none do, Top is every post most liked first, all time
+ * (Derek, 2026-12-08: with a week's window the showcase towns fell below a week of barely liked posts).
+ */
+export const TOP_RECENT_MS = 0;
 
 type Tab = 'top' | 'new' | 'mine';
 interface Page {
